@@ -9,6 +9,8 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.SkeletonRenderer;
 import net.minecraft.client.renderer.entity.WitchRenderer;
 import net.minecraft.client.renderer.entity.ZombieRenderer;
+import net.minecraft.client.renderer.entity.CreeperRenderer;
+import net.minecraft.client.renderer.entity.SpiderRenderer;
 import net.minecraft.resources.ResourceLocation;
 import com.teo.villagersoldiers.entity.UndeadLegion;
 
@@ -19,7 +21,10 @@ public class ClientSetup {
         bus.addListener(ClientSetup::onRenderers);
     }
     private static void onClientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(() -> MenuScreens.register(VillagerSoldiers.SOLDIER_MENU.get(), SoldierScreen::new));
+        event.enqueueWork(() -> {
+            MenuScreens.register(VillagerSoldiers.SOLDIER_MENU.get(), SoldierScreen::new);
+            MenuScreens.register(VillagerSoldiers.ARROW_TOWER_MENU.get(), ArrowTowerScreen::new);
+        });
     }
     private static void onRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(VillagerSoldiers.SOLDIER.get(), SoldierRenderer::new);
@@ -29,9 +34,13 @@ public class ClientSetup {
         event.registerEntityRenderer(VillagerSoldiers.ELITE.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.PATROL.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.KNIGHT.get(), SoldierRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.AMMO_RUNNER.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.ZOMBIE_INFANTRY.get(), ZombieInfantryRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.SKELETON_CROSSBOWMAN.get(), SkeletonCrossbowmanRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.WITCH_PRIEST.get(), WitchPriestRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.CREEPER_BOMBER.get(), CreeperBomberRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.SKELETON_RIDER.get(), SkeletonRiderRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.SPIDER_SCOUT.get(), SpiderScoutRenderer::new);
     }
 
     static class ZombieInfantryRenderer extends ZombieRenderer {
@@ -51,5 +60,24 @@ public class ClientSetup {
                 new ResourceLocation("villagersoldiers", "textures/entity/witch_priest.png");
         WitchPriestRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
         @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.Witch e) { return TEX; }
+    }
+
+    static class CreeperBomberRenderer extends CreeperRenderer {
+        private static final ResourceLocation TEX =
+                new ResourceLocation("villagersoldiers", "textures/entity/creeper_bomber.png");
+        CreeperBomberRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.Creeper e) { return TEX; }
+    }
+    static class SkeletonRiderRenderer extends SkeletonRenderer {
+        private static final ResourceLocation TEX =
+                new ResourceLocation("villagersoldiers", "textures/entity/skeleton_rider.png");
+        SkeletonRiderRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.AbstractSkeleton e) { return TEX; }
+    }
+    static class SpiderScoutRenderer extends SpiderRenderer {
+        private static final ResourceLocation TEX =
+                new ResourceLocation("villagersoldiers", "textures/entity/spider_scout.png");
+        SpiderScoutRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.Spider e) { return TEX; }
     }
 }

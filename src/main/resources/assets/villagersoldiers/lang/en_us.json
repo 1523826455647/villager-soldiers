@@ -32,7 +32,7 @@
   "item.villagersoldiers.xp_crystal": "XP Crystal",
   "item.villagersoldiers.war_banner": "Undead War Banner",
   "message.villagersoldiers.blood_moon_warning": "Blood moon approaching: the undead legion attacks tomorrow night!",
-  "message.villagersoldiers.invasion_start": "The undead legion attacks! %s undead are closing in!",
+  "message.villagersoldiers.invasion_start": "Blood moon! The undead legion attacks in four waves - defend the village!",
   "message.villagersoldiers.invasion_victory": "Village defended! The legion is routed; loot appeared at the village center.",
   "message.villagersoldiers.invasion_defeat": "The defenders have fallen... the legion withdraws, the village decays.",
   "message.villagersoldiers.invasion_active": "An invasion is already underway!",
@@ -42,5 +42,16 @@
   "message.villagersoldiers.knight_need_level": "Knight promotion requires Elite Lv.15, currently Lv.%s",
   "message.villagersoldiers.knight_promoted": "Promoted: Villager Knight Lv.%s (level/backpack kept)",
   "block.villagersoldiers.barracks": "Barracks",
-  "message.villagersoldiers.barracks_bound": "Barracks bound to %s soldiers; they will rest here at night"
+  "message.villagersoldiers.barracks_bound": "Barracks bound to %s soldiers; they will rest here at night",
+  "entity.villagersoldiers.creeper_bomber": "Creeper Bomber",
+  "entity.villagersoldiers.skeleton_rider": "Skeleton Rider",
+  "entity.villagersoldiers.spider_scout": "Spider Scout",
+  "item.villagersoldiers.creeper_bomber_spawn_egg": "Creeper Bomber Spawn Egg",
+  "item.villagersoldiers.skeleton_rider_spawn_egg": "Skeleton Rider Spawn Egg",
+  "item.villagersoldiers.spider_scout_spawn_egg": "Spider Scout Spawn Egg",
+  "message.villagersoldiers.invasion_wave": "Undead legion wave %s/%s incoming, %s undead!",
+  "message.villagersoldiers.invasion_rest": "Wave %s repelled! %s seconds to rest and resupply!",
+  "entity.villagersoldiers.ammo_runner": "Ammo Runner",
+  "item.villagersoldiers.ammo_runner_spawn_egg": "Ammo Runner Spawn Egg",
+  "block.villagersoldiers.arrow_tower": "Arrow Tower"
 }

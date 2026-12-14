@@ -1,6 +1,7 @@
 package com.teo.villagersoldiers.entity;
 
 import com.teo.villagersoldiers.SoldierClass;
+import com.teo.villagersoldiers.block.ArrowTowerBlockEntity;
 import com.teo.villagersoldiers.block.BarracksBlockEntity;
 import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
 import com.teo.villagersoldiers.menu.SoldierMenu;
@@ -94,6 +95,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     private int alarmLeashTicks = 0;
     private UUID alarmTargetUUID = null;
     private int supplyCooldown = 0;
+    private int ammoCooldown = 0;
     private int depositCooldown = 0;
     private boolean retreating = false;
     private int retreatTicks = 0;
@@ -130,6 +132,10 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     }
 
     public SoldierClass getSoldierClass() { return soldierClass; }
+    /** Healers and ammo runners never seek or accept combat targets. */
+    public boolean isNonCombat() {
+        return soldierClass == SoldierClass.HEALER || soldierClass == SoldierClass.AMMO_RUNNER;
+    }
     public SimpleContainer getInventory() { return inventory; }
     public int getLevel() { return entityData.get(DATA_LEVEL); }
     public int getXp() { return entityData.get(DATA_XP); }
@@ -235,6 +241,11 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.GOLDEN_APPLE, 2));
                 inventory.setItem(7, new ItemStack(Items.BREAD, 8));
+            }
+            case AMMO_RUNNER -> {
+                setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
+                inventory.setItem(6, new ItemStack(Items.BREAD, 8));
+                inventory.setItem(7, new ItemStack(Items.ARROW, 16));
             }
             case PATROL -> {
                 inventory.setItem(0, new ItemStack(Items.IRON_SWORD));
@@ -363,6 +374,9 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (soldierClass == SoldierClass.HEALER) {
             goalSelector.addGoal(3, new HealAlliesGoal());
             goalSelector.addGoal(4, new FleeGoal());
+        } else if (soldierClass == SoldierClass.AMMO_RUNNER) {
+            goalSelector.addGoal(2, new FleeGoal()); // dodge first, haul second
+            goalSelector.addGoal(3, new AmmoRunGoal());
         } else if (soldierClass == SoldierClass.ARCHER) {
             goalSelector.addGoal(3, new ArcherGoal());
         } else if (soldierClass == SoldierClass.PATROL || soldierClass == SoldierClass.KNIGHT) {
@@ -381,7 +395,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 8.0f));
         goalSelector.addGoal(8, new RandomLookAroundGoal(this));
 
-        if (soldierClass != SoldierClass.HEALER) {
+        if (!isNonCombat()) {
             targetSelector.addGoal(1, new HurtByTargetGoal(this) {
                 @Override public boolean canUse() {
                     LivingEntity t = getLastHurtByMob();
@@ -442,6 +456,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (alarmCooldown > 0) alarmCooldown--;
         if (alarmLeashTicks > 0) alarmLeashTicks--;
         if (supplyCooldown > 0) supplyCooldown--;
+        if (ammoCooldown > 0) ammoCooldown--;
         if (depositCooldown > 0) depositCooldown--;
         if (retreating && getHealth() / getMaxHealth() >= 0.5f) retreating = false;
         if (retreatCooldownTicks > 0) retreatCooldownTicks--;
@@ -464,19 +479,19 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         // pursuit memory: refresh while engaged, count down after disengaging
         LivingEntity curTarget = getTarget();
         if (curTarget != null && curTarget.isAlive() && curTarget instanceof Enemy
-                && soldierClass != SoldierClass.HEALER) {
+                && !isNonCombat()) {
             pursuitTicks = PURSUIT_TICKS;
             lastEnemyPos = curTarget.position();
         } else if (pursuitTicks > 0) {
             pursuitTicks--;
             if (pursuitTicks == 0) lastEnemyPos = null;
         }
-        boolean pursuing = pursuitTicks > 0 && !retreating && soldierClass != SoldierClass.HEALER
+        boolean pursuing = pursuitTicks > 0 && !retreating && !isNonCombat()
                 && (getMode() == MODE_GUARD || getMode() == MODE_PATROL);
         if (ignoreTicks > 0) ignoreTicks--;
         // stale-target drop: no damage dealt to a far target for 10s = unreachable
         if (curTarget != null && curTarget.isAlive() && curTarget instanceof Enemy
-                && soldierClass != SoldierClass.HEALER) {
+                && !isNonCombat()) {
             if (!curTarget.getUUID().equals(trackedTargetUUID)) {
                 trackedTargetUUID = curTarget.getUUID();
                 trackedTargetHealth = curTarget.getHealth();
@@ -517,7 +532,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             if (!foes.isEmpty() && distanceTo(foes.get(0)) < distanceTo(current) * 0.5) setTarget(foes.get(0));
         }
         // reliable target acquisition (mounted riders can fail vanilla sight checks)
-        if (!retreating && soldierClass != SoldierClass.HEALER && getTarget() == null && tickCount % 10 == 0) {
+        if (!retreating && !isNonCombat() && getTarget() == null && tickCount % 10 == 0) {
             // normal scan 24; while mopping up after a fight, scan wider (64)
             // but only for enemies still within PURSUIT_RADIUS of the guard post
             double scan = pursuing ? PURSUIT_RADIUS : 24;
@@ -696,7 +711,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     public boolean hurt(DamageSource source, float amount) {
         boolean wasBlocking = isBlocking();
         boolean result = super.hurt(source, amount);
-        if (result && !level().isClientSide && soldierClass != SoldierClass.HEALER
+        if (result && !level().isClientSide && !isNonCombat()
                 && source.getEntity() instanceof Enemy && source.getEntity() instanceof LivingEntity attacker) {
             pursuitTicks = PURSUIT_TICKS;
             lastEnemyPos = attacker.position();
@@ -741,7 +756,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         alarmCooldown = 200;
         List<VillagerSoldierEntity> allies = level().getEntitiesOfClass(VillagerSoldierEntity.class,
                 getBoundingBox().inflate(48),
-                a -> a != this && a.isAlive() && a.soldierClass != SoldierClass.HEALER
+                a -> a != this && a.isAlive() && !a.isNonCombat()
                         && (a.getMode() == MODE_GUARD || a.getMode() == MODE_PATROL));
         int responders = 0;
         for (VillagerSoldierEntity ally : allies) {
@@ -1129,6 +1144,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     /** Loot = backpack items that are not food reserves (rotten flesh counts as loot) and not the patrol bow. */
     private boolean isLootSlot(int slot) {
         if ((soldierClass == SoldierClass.PATROL || soldierClass == SoldierClass.KNIGHT) && slot == 7) return false;
+        if (soldierClass == SoldierClass.AMMO_RUNNER && inventory.getItem(slot).is(Items.ARROW)) return false;
         ItemStack s = inventory.getItem(slot);
         if (s.isEmpty()) return false;
         if (s.is(Items.GOLDEN_APPLE) || s.is(Items.ENCHANTED_GOLDEN_APPLE)) return false;
@@ -1483,6 +1499,194 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         }
     }
 
+
+    // ---------- Ammo runner (v2.3) ----------
+    private int carriedArrows() {
+        int n = 0;
+        for (int i = 6; i < INV_SIZE; i++) {
+            ItemStack st = inventory.getItem(i);
+            if (st.is(Items.ARROW)) n += st.getCount();
+        }
+        return n;
+    }
+
+    private BlockPos findLowArrowTower() {
+        if (!(level() instanceof ServerLevel sl)) return null;
+        BlockPos best = null;
+        double bestDist = 64.0 * 64.0;
+        for (GlobalPos gp : ArrowTowerBlockEntity.REGISTRY) {
+            if (!gp.dimension().equals(sl.dimension())) continue;
+            BlockPos pos = gp.pos();
+            double d = distanceToSqr(Vec3.atCenterOf(pos));
+            if (d > bestDist || !sl.hasChunkAt(pos)) continue;
+            if (sl.getBlockEntity(pos) instanceof ArrowTowerBlockEntity tower && tower.needsRefill()) {
+                best = pos; bestDist = d;
+            }
+        }
+        return best;
+    }
+
+    private BlockPos findArrowCrate() {
+        if (!(level() instanceof ServerLevel sl)) return null;
+        BlockPos best = null;
+        double bestDist = 64.0 * 64.0;
+        for (GlobalPos gp : SupplyCrateBlockEntity.REGISTRY) {
+            if (!gp.dimension().equals(sl.dimension())) continue;
+            BlockPos pos = gp.pos();
+            double d = distanceToSqr(Vec3.atCenterOf(pos));
+            if (d > bestDist || !sl.hasChunkAt(pos)) continue;
+            if (sl.getBlockEntity(pos) instanceof SupplyCrateBlockEntity crate) {
+                for (int i = 0; i < crate.getContainerSize(); i++) {
+                    if (crate.getItem(i).is(Items.ARROW)) { best = pos; bestDist = d; break; }
+                }
+            }
+        }
+        return best;
+    }
+
+    private int takeArrowsFromCrate(SupplyCrateBlockEntity crate, int want) {
+        int taken = 0;
+        for (int i = 0; i < crate.getContainerSize() && taken < want; i++) {
+            ItemStack st = crate.getItem(i);
+            if (!st.is(Items.ARROW)) continue;
+            int move = Math.min(want - taken, st.getCount());
+            int placed = 0;
+            for (int b = 6; b < INV_SIZE && placed < move; b++) {
+                ItemStack cur = inventory.getItem(b);
+                if (cur.is(Items.ARROW) && cur.getCount() < 64) {
+                    int add = Math.min(move - placed, 64 - cur.getCount());
+                    cur.grow(add); placed += add;
+                }
+            }
+            for (int b = 6; b < INV_SIZE && placed < move; b++) {
+                if (inventory.getItem(b).isEmpty()) {
+                    int add = Math.min(move - placed, 64);
+                    inventory.setItem(b, new ItemStack(Items.ARROW, add));
+                    placed += add;
+                }
+            }
+            if (placed > 0) { crate.removeItem(i, placed); taken += placed; }
+        }
+        if (taken > 0) crate.setChanged();
+        return taken;
+    }
+
+    private int depositArrowsToTower(ArrowTowerBlockEntity tower) {
+        int moved = 0;
+        for (int b = 6; b < INV_SIZE; b++) {
+            ItemStack st = inventory.getItem(b);
+            if (!st.is(Items.ARROW)) continue;
+            int accepted = tower.insertArrows(st.getCount());
+            if (accepted > 0) {
+                st.shrink(accepted);
+                moved += accepted;
+                if (st.isEmpty()) inventory.setItem(b, ItemStack.EMPTY);
+            }
+            if (tower.isFull()) break;
+        }
+        return moved;
+    }
+
+    /**
+     * Ammo runner logistics (v2.3): when an arrow tower within 64 blocks
+     * drops below the refill trigger, haul plain arrows from the nearest
+     * supply crate (weaponsmiths stock it) to the tower, up to 64 per
+     * trip, repeating trips until the tower is full (384) or the crate
+     * runs out. FleeGoal outranks this goal, so the runner dodges away
+     * from nearby enemies instead of hauling through a fight, then
+     * resumes once clear.
+     */
+    class AmmoRunGoal extends Goal {
+        private BlockPos towerPos = null;
+        private BlockPos cratePos = null;
+        private boolean toTower = false;
+        private int timeout = 0;
+        private int repath = 0;
+        AmmoRunGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+
+        @Override public boolean canUse() {
+            if (level().isClientSide || eatingTicks > 0 || ammoCooldown > 0 || retreating) return false;
+            if (getMode() == MODE_STAY) return false;
+            if (tickCount % 20 != 0) return false;
+            towerPos = findLowArrowTower();
+            if (towerPos == null) return false;
+            cratePos = findArrowCrate();
+            if (carriedArrows() <= 0 && cratePos == null) return false;
+            toTower = carriedArrows() >= 64 || cratePos == null;
+            return true;
+        }
+
+        @Override public boolean canContinueToUse() {
+            return towerPos != null && timeout > 0 && !retreating
+                    && level().getBlockEntity(towerPos) instanceof ArrowTowerBlockEntity tower
+                    && !tower.isFull();
+        }
+
+        @Override public void start() { timeout = 3600; repath = 0; }
+
+        @Override public void stop() {
+            towerPos = null; cratePos = null;
+            navMob().getNavigation().stop();
+            ammoCooldown = 100;
+        }
+
+        private void moveToward(Vec3 dest) {
+            if (--repath <= 0) {
+                repath = 20;
+                getNavigation().moveTo(dest.x, dest.y, dest.z, 1.15);
+            }
+        }
+
+        @Override public void tick() {
+            if (towerPos == null) return;
+            timeout--;
+            if (!(level().getBlockEntity(towerPos) instanceof ArrowTowerBlockEntity tower)) { timeout = 0; return; }
+            if (tower.isFull()) { timeout = 0; return; }
+            if (!toTower) {
+                if (cratePos == null
+                        || !(level().getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity crate)) {
+                    if (carriedArrows() > 0) toTower = true; else timeout = 0;
+                    return;
+                }
+                Vec3 dest = Vec3.atCenterOf(cratePos);
+                if (position().distanceTo(dest) <= 2.5) {
+                    int want = Math.min(64 - carriedArrows(),
+                            ArrowTowerBlockEntity.MAX_ARROWS - tower.arrowCount());
+                    if (want > 0) takeArrowsFromCrate(crate, want);
+                    if (carriedArrows() > 0) {
+                        toTower = true; repath = 0;
+                        level().playSound(null, blockPosition(), SoundEvents.ITEM_PICKUP,
+                                SoundSource.NEUTRAL, 0.8f, 1.1f);
+                    } else timeout = 0; // crate ran out of arrows
+                    return;
+                }
+                moveToward(dest);
+            } else {
+                Vec3 dest = Vec3.atCenterOf(towerPos);
+                double horiz = Math.sqrt(Math.pow(getX() - dest.x, 2) + Math.pow(getZ() - dest.z, 2));
+                // deposit from beside/below the tower (it may sit on a wall)
+                if (horiz <= 3.0 && Math.abs(getY() - dest.y) <= 5.0) {
+                    int moved = depositArrowsToTower(tower);
+                    if (moved > 0) {
+                        addXp(moved >= 32 ? 4 : 2);
+                        level().playSound(null, blockPosition(), SoundEvents.ITEM_PICKUP,
+                                SoundSource.NEUTRAL, 0.8f, 0.9f);
+                        if (level() instanceof ServerLevel sl)
+                            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                                    getX(), getY() + 1.8, getZ(), 8, 0.4, 0.4, 0.4, 0.05);
+                    }
+                    if (tower.isFull()) { timeout = 0; return; }
+                    cratePos = findArrowCrate();
+                    if (cratePos == null && carriedArrows() <= 0) { timeout = 0; return; }
+                    toTower = carriedArrows() >= 64 || cratePos == null;
+                    repath = 0;
+                    return;
+                }
+                moveToward(dest);
+            }
+        }
+    }
+
     /**
      * Mop-up pursuit (v1.0.8): after a fight, if the last enemy was lost
      * (scattered/wandered out of scan range) and no target is currently
@@ -1498,7 +1702,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         private int repath = 0;
         PursuitGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
         @Override public boolean canUse() {
-            if (retreating || eatingTicks > 0 || soldierClass == SoldierClass.HEALER) return false;
+            if (retreating || eatingTicks > 0 || isNonCombat()) return false;
             if (getMode() != MODE_GUARD && getMode() != MODE_PATROL) return false;
             if (getTarget() != null || pursuitTicks <= 0 || lastEnemyPos == null) return false;
             return position().distanceTo(lastEnemyPos) > 6.0;

@@ -3,7 +3,6 @@ package com.teo.villagersoldiers.invasion;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.teo.villagersoldiers.VillagerSoldiers;
-import com.teo.villagersoldiers.entity.UndeadLegion;
 import com.teo.villagersoldiers.entity.VillagerSoldierEntity;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -23,9 +22,9 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 
@@ -34,20 +33,31 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Blood-moon invasion framework (v2.0 phase 1, single wave).
- * Every 7th game day at night the undead legion marches on the village;
- * warning is broadcast the day before. Also triggerable by war banner item
- * or /undeadinvasion command. Victory: whole wave dead -> undead core +
- * xp crystals. Defeat: defending soldiers wiped out -> legion retreats.
+ * Blood-moon invasion (v2.2: four waves).
+ * Wave 1 scout: spider scouts (capped at 8) + a few infantry.
+ * Wave 2 main: infantry + crossbowmen + witch priest, two-pronged.
+ * Wave 3 siege: creeper bombers + skeleton riders + infantry escort.
+ * Wave 4 decisive: mixed legion (zombie elite / lich king arrive in phase 3).
+ * 30s rest between waves for eating / resupplying from the supply crate.
+ * Scale grows with soldier + villager count and challenge level.
+ * Victory: all four waves dead -> undead core + xp crystals.
+ * Defeat: defending soldiers wiped out (or 20 min timeout) -> legion retreats.
  */
 public final class InvasionManager {
     private InvasionManager() {}
+
+    public static final int TOTAL_WAVES = 4;
+    public static final int REST_TICKS = 600; // 30s between waves
+    public static final int MAX_SPIDER_SCOUTS = 8;
 
     public static class InvasionData extends SavedData {
         boolean active;
         int centerX, centerY, centerZ;
         int challenge;
         int soldiersAtStart;
+        int villagersAtStart;
+        int waveIndex;          // 0..3 current wave
+        long restUntil;         // game time when next wave spawns (0 = fighting)
         long startGameTime;
         long lastInvasionDay = -1;
         long warnedDay = -1;
@@ -60,6 +70,9 @@ public final class InvasionManager {
             d.centerX = tag.getInt("CX"); d.centerY = tag.getInt("CY"); d.centerZ = tag.getInt("CZ");
             d.challenge = tag.getInt("Challenge");
             d.soldiersAtStart = tag.getInt("SoldiersAtStart");
+            d.villagersAtStart = tag.getInt("VillagersAtStart");
+            d.waveIndex = tag.getInt("WaveIndex");
+            d.restUntil = tag.getLong("RestUntil");
             d.startGameTime = tag.getLong("StartGameTime");
             d.lastInvasionDay = tag.getLong("LastDay");
             d.warnedDay = tag.getLong("WarnedDay");
@@ -77,6 +90,9 @@ public final class InvasionManager {
             tag.putInt("CX", centerX); tag.putInt("CY", centerY); tag.putInt("CZ", centerZ);
             tag.putInt("Challenge", challenge);
             tag.putInt("SoldiersAtStart", soldiersAtStart);
+            tag.putInt("VillagersAtStart", villagersAtStart);
+            tag.putInt("WaveIndex", waveIndex);
+            tag.putLong("RestUntil", restUntil);
             tag.putLong("StartGameTime", startGameTime);
             tag.putLong("LastDay", lastInvasionDay);
             tag.putLong("WarnedDay", warnedDay);
@@ -97,36 +113,60 @@ public final class InvasionManager {
         server.getPlayerList().broadcastSystemMessage(msg, false);
     }
 
-    /** Start an invasion centered on {@code center}. Returns false if one is already active. */
-    public static boolean start(ServerLevel level, BlockPos center, int challenge) {
-        InvasionData d = data(level);
-        if (d.active) return false;
-        int soldiers = level.getEntitiesOfClass(VillagerSoldierEntity.class,
-                new net.minecraft.world.phys.AABB(center).inflate(80), e -> e.isAlive()).size();
-        int villagers = level.getEntitiesOfClass(Villager.class,
-                new net.minecraft.world.phys.AABB(center).inflate(80), e -> e.isAlive()).size();
-        // Prosperity scaling + challenge scaling on top of the base wave.
-        int infantry = 8 + Math.max(0, (soldiers + villagers - 7) / 3) + challenge * 2;
-        int crossbow = 4 + challenge;
-        int priests = 1 + challenge / 2;
-
-        d.active = true;
-        d.centerX = center.getX(); d.centerY = center.getY(); d.centerZ = center.getZ();
-        d.challenge = challenge;
-        d.soldiersAtStart = soldiers;
-        d.startGameTime = level.getGameTime();
-        d.wave.clear();
-
+    /** Composition of one wave, scaled by prosperity (soldiers+villagers) and challenge. */
+    static List<EntityType<? extends Mob>> waveComposition(InvasionData d, int wave) {
+        int extra = Math.max(0, (d.soldiersAtStart + d.villagersAtStart - 7) / 3);
+        int ch = d.challenge;
         List<EntityType<? extends Mob>> comp = new ArrayList<>();
-        for (int i = 0; i < infantry; i++) comp.add(VillagerSoldiers.ZOMBIE_INFANTRY.get());
-        for (int i = 0; i < crossbow; i++) comp.add(VillagerSoldiers.SKELETON_CROSSBOWMAN.get());
-        for (int i = 0; i < priests; i++) comp.add(VillagerSoldiers.WITCH_PRIEST.get());
+        switch (wave) {
+            case 0 -> { // scout
+                int spiders = Math.min(MAX_SPIDER_SCOUTS, 4 + extra / 2 + ch);
+                add(comp, VillagerSoldiers.SPIDER_SCOUT.get(), spiders);
+                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 2 + ch);
+            }
+            case 1 -> { // main, two-pronged
+                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 6 + extra + ch * 2);
+                add(comp, VillagerSoldiers.SKELETON_CROSSBOWMAN.get(), 3 + ch);
+                add(comp, VillagerSoldiers.WITCH_PRIEST.get(), 1 + ch / 2);
+            }
+            case 2 -> { // siege
+                add(comp, VillagerSoldiers.CREEPER_BOMBER.get(), 2 + ch);
+                add(comp, VillagerSoldiers.SKELETON_RIDER.get(), 2 + ch / 2);
+                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 3 + extra / 2 + ch);
+            }
+            default -> { // decisive
+                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 5 + extra + ch * 2);
+                add(comp, VillagerSoldiers.SKELETON_CROSSBOWMAN.get(), 2 + ch);
+                add(comp, VillagerSoldiers.WITCH_PRIEST.get(), 1 + ch / 2);
+                add(comp, VillagerSoldiers.SKELETON_RIDER.get(), 1 + ch / 2);
+                add(comp, VillagerSoldiers.CREEPER_BOMBER.get(), 1 + ch / 2);
+                add(comp, VillagerSoldiers.SPIDER_SCOUT.get(),
+                        Math.min(MAX_SPIDER_SCOUTS, 2 + ch));
+            }
+        }
+        return comp;
+    }
 
-        // Two-pronged approach: half the wave from one side, half from the opposite.
+    private static void add(List<EntityType<? extends Mob>> comp,
+                            EntityType<? extends Mob> type, int count) {
+        for (int i = 0; i < count; i++) comp.add(type);
+    }
+
+    private static void spawnWave(ServerLevel level, InvasionData d) {
+        BlockPos center = new BlockPos(d.centerX, d.centerY, d.centerZ);
+        List<EntityType<? extends Mob>> comp = waveComposition(d, d.waveIndex);
+        d.wave.clear();
         double baseAngle = level.random.nextDouble() * Math.PI * 2;
         for (int i = 0; i < comp.size(); i++) {
-            double angle = baseAngle + (i % 2 == 0 ? 0 : Math.PI)
-                    + (level.random.nextDouble() - 0.5) * 0.9;
+            double angle;
+            if (d.waveIndex == 0) {
+                angle = baseAngle + i * (Math.PI * 2 / Math.max(1, comp.size())); // all around
+            } else if (d.waveIndex == 2) {
+                angle = baseAngle + (level.random.nextDouble() - 0.5) * 0.8; // siege column
+            } else {
+                angle = baseAngle + (i % 2 == 0 ? 0 : Math.PI)
+                        + (level.random.nextDouble() - 0.5) * 0.9; // two-pronged
+            }
             double radius = 28 + level.random.nextDouble() * 8;
             int x = center.getX() + (int) Math.round(Math.cos(angle) * radius);
             int z = center.getZ() + (int) Math.round(Math.sin(angle) * radius);
@@ -138,10 +178,29 @@ public final class InvasionManager {
             level.addFreshEntity(mob);
             d.wave.add(mob.getUUID());
         }
+        d.restUntil = 0;
         d.setDirty();
-        broadcast(level.getServer(), Component.translatable("message.villagersoldiers.invasion_start",
-                comp.size()));
-        level.playSound(null, center, SoundEvents.RAID_HORN.value(), SoundSource.HOSTILE, 4.0f, 0.8f);
+        broadcast(level.getServer(), Component.translatable(
+                "message.villagersoldiers.invasion_wave", d.waveIndex + 1, TOTAL_WAVES, comp.size()));
+        level.playSound(null, center, SoundEvents.RAID_HORN.value(), SoundSource.HOSTILE,
+                4.0f, 0.8f + d.waveIndex * 0.1f);
+    }
+
+    /** Start an invasion centered on {@code center}. Returns false if one is already active. */
+    public static boolean start(ServerLevel level, BlockPos center, int challenge) {
+        InvasionData d = data(level);
+        if (d.active) return false;
+        d.soldiersAtStart = level.getEntitiesOfClass(VillagerSoldierEntity.class,
+                new AABB(center).inflate(80), e -> e.isAlive()).size();
+        d.villagersAtStart = level.getEntitiesOfClass(Villager.class,
+                new AABB(center).inflate(80), e -> e.isAlive()).size();
+        d.active = true;
+        d.centerX = center.getX(); d.centerY = center.getY(); d.centerZ = center.getZ();
+        d.challenge = challenge;
+        d.waveIndex = 0;
+        d.startGameTime = level.getGameTime();
+        broadcast(level.getServer(), Component.translatable("message.villagersoldiers.invasion_start"));
+        spawnWave(level, d);
         return true;
     }
 
@@ -161,6 +220,7 @@ public final class InvasionManager {
         }
         d.active = false;
         d.wave.clear();
+        d.restUntil = 0;
         d.setDirty();
     }
 
@@ -200,22 +260,41 @@ public final class InvasionManager {
 
         if (!d.active) return;
         long elapsed = level.getGameTime() - d.startGameTime;
+        BlockPos center = new BlockPos(d.centerX, d.centerY, d.centerZ);
+        int soldiers = level.getEntitiesOfClass(VillagerSoldierEntity.class,
+                new AABB(center).inflate(80), e -> e.isAlive()).size();
+        if (d.soldiersAtStart > 0 && soldiers == 0 && elapsed > 200) {
+            finish(level, d, false);
+            return;
+        }
+        if (elapsed > 24000) { // 20 min timeout: legion retreats, no reward
+            finish(level, d, false);
+            return;
+        }
+
+        if (d.restUntil > 0) { // resting between waves
+            if (level.getGameTime() >= d.restUntil) {
+                d.waveIndex++;
+                spawnWave(level, d);
+            }
+            return;
+        }
+
         int alive = 0;
         for (UUID u : d.wave) {
             Entity e = level.getEntity(u);
             if (e != null && e.isAlive()) alive++;
         }
-        if (alive == 0) {
+        if (alive > 0) return;
+        // Wave cleared.
+        if (d.waveIndex >= TOTAL_WAVES - 1) {
             finish(level, d, true);
-            return;
-        }
-        BlockPos center = new BlockPos(d.centerX, d.centerY, d.centerZ);
-        int soldiers = level.getEntitiesOfClass(VillagerSoldierEntity.class,
-                new net.minecraft.world.phys.AABB(center).inflate(80), e -> e.isAlive()).size();
-        if (d.soldiersAtStart > 0 && soldiers == 0 && elapsed > 200) {
-            finish(level, d, false);
-        } else if (elapsed > 12000) { // 10 min timeout: legion retreats, no reward
-            finish(level, d, false);
+        } else {
+            d.restUntil = level.getGameTime() + REST_TICKS;
+            d.wave.clear();
+            d.setDirty();
+            broadcast(server, Component.translatable("message.villagersoldiers.invasion_rest",
+                    d.waveIndex + 1, REST_TICKS / 20));
         }
     }
 
@@ -245,8 +324,11 @@ public final class InvasionManager {
                         if (e != null && e.isAlive()) alive++;
                     }
                     int aliveFinal = alive;
+                    long restLeft = d.restUntil > 0
+                            ? Math.max(0, (d.restUntil - level.getGameTime()) / 20) : 0;
                     ctx.getSource().sendSuccess(() -> Component.literal(
-                            "invasion active=" + d.active + " wave_alive=" + aliveFinal
+                            "invasion active=" + d.active + " wave=" + (d.waveIndex + 1) + "/" + TOTAL_WAVES
+                                    + " wave_alive=" + aliveFinal + " rest_seconds_left=" + restLeft
                                     + " challenge=" + d.challenge
                                     + " center=" + d.centerX + "," + d.centerY + "," + d.centerZ), false);
                     return 1;

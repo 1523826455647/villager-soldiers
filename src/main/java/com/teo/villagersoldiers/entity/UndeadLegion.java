@@ -1,6 +1,19 @@
 package com.teo.villagersoldiers.entity;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.BlockPos;
+import com.teo.villagersoldiers.SoldierClass;
+import com.teo.villagersoldiers.VillagerSoldiers;
+import net.minecraft.world.entity.animal.horse.SkeletonHorse;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -379,6 +392,414 @@ public final class UndeadLegion {
             } else if (target != null && mob.distanceTo(target) > 14) {
                 mob.getNavigation().moveTo(target, 0.9);
             }
+        }
+    }
+
+    // ---------------- Creeper bomber ----------------
+    /**
+     * Siege bomber state machine: marches to defensive works (doors, fences,
+     * fence gates, walls) and only then lights a 3s fuse. It NEVER targets or
+     * destroys the supply crate (or barracks): block destruction is a strict
+     * whitelist and those blocks are explicitly excluded. Knocking it more
+     * than ~3.5 blocks from its target cancels the fuse. Low health far from
+     * the target does not self-destruct; only being surrounded and immobile
+     * for 5s triggers a self-destruct fuse. Explosion deals half damage to
+     * villager soldiers.
+     */
+    public static class CreeperBomber extends Creeper {
+        private BlockPos targetBlock;
+        private int fuseTicks = -1;
+        private boolean selfDestruct = false;
+        private int stuckTicks = 0;
+        private int scanCooldown = 0;
+        private int repathCooldown = 0;
+        private Vec3 lastPos;
+
+        public CreeperBomber(EntityType<? extends Creeper> type, Level level) {
+            super(type, level);
+            goalSelector.getAvailableGoals().removeIf(g -> !(g.getGoal() instanceof FloatGoal));
+            targetSelector.getAvailableGoals().clear();
+            setPersistenceRequired();
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Creeper.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 20.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.23)
+                    .add(Attributes.FOLLOW_RANGE, 64.0);
+        }
+
+        /** Vanilla flint-and-steel / swell ignition must never light this bomber. */
+        @Override
+        public void ignite() {
+        }
+
+        static boolean isDefensiveWork(BlockState state) {
+            // Explicit hard exclusion: never the supply crate, never the barracks.
+            if (state.is(VillagerSoldiers.SUPPLY_CRATE.get()) || state.is(VillagerSoldiers.BARRACKS.get()))
+                return false;
+            if (state.is(VillagerSoldiers.ARROW_TOWER.get())) return true; // defensive work
+            return state.getBlock() instanceof DoorBlock
+                    || state.getBlock() instanceof FenceBlock
+                    || state.getBlock() instanceof FenceGateBlock
+                    || state.getBlock() instanceof WallBlock;
+        }
+
+        private BlockPos scanDefensiveWork() {
+            BlockPos origin = blockPosition();
+            BlockPos best = null;
+            double bestDist = Double.MAX_VALUE;
+            for (BlockPos pos : BlockPos.betweenClosed(
+                    origin.offset(-40, -3, -40), origin.offset(40, 5, 40))) {
+                if (!isDefensiveWork(level().getBlockState(pos))) continue;
+                double d = pos.distSqr(origin);
+                if (d < bestDist) { bestDist = d; best = pos.immutable(); }
+            }
+            return best;
+        }
+
+        private LivingEntity nearestDefender() {
+            List<VillagerSoldierEntity> soldiers = level().getEntitiesOfClass(
+                    VillagerSoldierEntity.class, getBoundingBox().inflate(64), LivingEntity::isAlive);
+            if (!soldiers.isEmpty()) {
+                soldiers.sort(Comparator.comparingDouble(this::distanceToSqr));
+                return soldiers.get(0);
+            }
+            List<Villager> villagers = level().getEntitiesOfClass(
+                    Villager.class, getBoundingBox().inflate(64), LivingEntity::isAlive);
+            if (!villagers.isEmpty()) {
+                villagers.sort(Comparator.comparingDouble(this::distanceToSqr));
+                return villagers.get(0);
+            }
+            return null;
+        }
+
+        private void cancelFuse() {
+            fuseTicks = -1;
+            selfDestruct = false;
+            setSwellDir(-1);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            if (level().isClientSide) return;
+            Vec3 now = position();
+            double moved = lastPos == null ? 1.0 : Math.sqrt(now.distanceToSqr(lastPos));
+            lastPos = now;
+
+            if (fuseTicks >= 0) {
+                getNavigation().stop();
+                // Pulse the swell so vanilla Creeper.tick never reaches its
+                // own maxSwell explosion (30t): our 3s fuse is authoritative.
+                setSwellDir((fuseTicks / 15) % 2 == 0 ? 1 : -1);
+                boolean interrupted;
+                if (selfDestruct) {
+                    // Defenders escaped the blast: stand down.
+                    interrupted = level().getEntitiesOfClass(VillagerSoldierEntity.class,
+                            getBoundingBox().inflate(4), LivingEntity::isAlive).isEmpty();
+                } else if (targetBlock == null
+                        || !isDefensiveWork(level().getBlockState(targetBlock))) {
+                    interrupted = true; // target already gone
+                } else {
+                    // Knocked away from the target: fuse is interrupted.
+                    interrupted = distanceToSqr(Vec3.atCenterOf(targetBlock)) > 3.5 * 3.5;
+                }
+                if (interrupted) {
+                    cancelFuse();
+                } else if (++fuseTicks >= 60) { // 3 second fuse
+                    detonate();
+                }
+                return;
+            }
+            setSwellDir(-1);
+
+            if (--scanCooldown <= 0) {
+                scanCooldown = 20;
+                if (targetBlock == null || !isDefensiveWork(level().getBlockState(targetBlock)))
+                    targetBlock = scanDefensiveWork();
+            }
+
+            boolean wantMove = false;
+            if (targetBlock != null) {
+                Vec3 center = Vec3.atCenterOf(targetBlock);
+                double dist = Math.sqrt(distanceToSqr(center));
+                if (dist <= 2.2) { // within 2 blocks of the works: light the fuse
+                    fuseTicks = 0;
+                    selfDestruct = false;
+                    playSound(SoundEvents.CREEPER_PRIMED, 1.0f, 0.6f);
+                    return;
+                }
+                wantMove = true;
+                if (--repathCooldown <= 0) {
+                    repathCooldown = 10;
+                    getNavigation().moveTo(center.x, center.y, center.z, 1.0);
+                }
+            } else {
+                // No defensive works in range: march toward the defenders but
+                // do not explode on them (march state never detonates).
+                LivingEntity defender = nearestDefender();
+                if (defender != null && distanceTo(defender) > 6) {
+                    wantMove = true;
+                    if (--repathCooldown <= 0) {
+                        repathCooldown = 10;
+                        getNavigation().moveTo(defender, 1.0);
+                    }
+                } else {
+                    getNavigation().stop();
+                }
+            }
+
+            // Surrounded and immobile for 5s -> self-destruct. Low health
+            // alone (far from target) never triggers this.
+            int nearbySoldiers = level().getEntitiesOfClass(VillagerSoldierEntity.class,
+                    getBoundingBox().inflate(3.5), LivingEntity::isAlive).size();
+            if (wantMove && nearbySoldiers >= 2 && moved < 0.01) {
+                if (++stuckTicks >= 100) {
+                    stuckTicks = 0;
+                    fuseTicks = 0;
+                    selfDestruct = true;
+                    playSound(SoundEvents.CREEPER_PRIMED, 1.0f, 0.6f);
+                }
+            } else {
+                stuckTicks = Math.max(0, stuckTicks - 2);
+            }
+        }
+
+        private void detonate() {
+            if (level().isClientSide) return;
+            ServerLevel sl = (ServerLevel) level();
+            // Whitelist-only block destruction in radius 3: doors / fences /
+            // gates / walls. Supply crate and barracks can never be destroyed.
+            BlockPos origin = blockPosition();
+            for (BlockPos pos : BlockPos.betweenClosed(origin.offset(-3, -2, -3), origin.offset(3, 3, 3))) {
+                if (pos.distSqr(origin) > 10) continue;
+                BlockState state = sl.getBlockState(pos);
+                if (isDefensiveWork(state)) sl.destroyBlock(pos, false);
+            }
+            // Damage: full to others, half to villager soldiers.
+            for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class,
+                    getBoundingBox().inflate(4.5), LivingEntity::isAlive)) {
+                if (e == this) continue;
+                double dist = distanceTo(e);
+                if (dist > 4.5) continue;
+                float dmg = (float) (16.0 * (1.0 - dist / 5.0));
+                if (e instanceof VillagerSoldierEntity) dmg *= 0.5f;
+                e.hurt(damageSources().explosion(this, this), dmg);
+                Vec3 push = e.position().subtract(position());
+                if (push.lengthSqr() > 0.001) {
+                    push = push.normalize().scale(0.9);
+                    e.setDeltaMovement(e.getDeltaMovement().add(push.x, 0.4, push.z));
+                }
+            }
+            sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER, getX(), getY() + 0.5, getZ(),
+                    1, 0, 0, 0, 0);
+            playSound(SoundEvents.GENERIC_EXPLODE, 1.0f, 0.8f);
+            discard();
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(DamageSource source, int looting, boolean recentlyHit) {
+            super.dropCustomDeathLoot(source, looting, recentlyHit);
+            spawnAtLocation(Items.GUNPOWDER); // killed before detonating: drops gunpowder
+        }
+    }
+
+    // ---------------- Skeleton rider ----------------
+    /**
+     * Mounted skeleton on a low-health skeleton horse. Charges the back line:
+     * healers and archers first. A mounted charge hit knocks the target down
+     * (heavy slowness + knockback for 1s). Kill the horse first.
+     */
+    public static class SkeletonRider extends Skeleton {
+        private boolean horseSpawned = false;
+        private int attackCooldown = 0;
+        private int knockdownCooldown = 0;
+        private int repathCooldown = 0;
+
+        public SkeletonRider(EntityType<? extends Skeleton> type, Level level) {
+            super(type, level);
+            goalSelector.getAvailableGoals().removeIf(g -> !(g.getGoal() instanceof FloatGoal));
+            equip(this, worn(Items.IRON_SWORD, 0.3),
+                    worn(Items.CHAINMAIL_HELMET, 0.4), worn(Items.CHAINMAIL_CHESTPLATE, 0.4),
+                    worn(Items.AIR, 0), worn(Items.AIR, 0));
+            setPersistenceRequired();
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return AbstractSkeleton.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 20.0)
+                    .add(Attributes.ATTACK_DAMAGE, 4.5)
+                    .add(Attributes.MOVEMENT_SPEED, 0.27)
+                    .add(Attributes.FOLLOW_RANGE, 64.0);
+        }
+
+        @Override
+        public void reassessWeaponGoal() {
+        }
+
+        private void spawnHorse() {
+            if (!(level() instanceof ServerLevel sl)) return;
+            SkeletonHorse horse = EntityType.SKELETON_HORSE.create(sl);
+            if (horse == null) return;
+            horse.moveTo(getX(), getY(), getZ(), getYRot(), 0);
+            horse.setTamed(true);
+            horse.equipSaddle(SoundSource.HOSTILE);
+            horse.setPersistenceRequired();
+            horse.getAttribute(Attributes.MAX_HEALTH).setBaseValue(15.0);
+            horse.setHealth(15.0f);
+            if (horse.getAttribute(Attributes.MOVEMENT_SPEED) != null)
+                horse.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.32);
+            horse.addTag("vs_rider_horse");
+            sl.addFreshEntity(horse);
+            startRiding(horse, true);
+        }
+
+        /** Back line first: healers/archers, then other soldiers, then villagers. */
+        private void pickTarget() {
+            if (tickCount % 20 != 0) return;
+            List<VillagerSoldierEntity> soldiers = level().getEntitiesOfClass(
+                    VillagerSoldierEntity.class, getBoundingBox().inflate(64), LivingEntity::isAlive);
+            soldiers.sort(Comparator.comparingDouble(this::distanceToSqr));
+            for (VillagerSoldierEntity s : soldiers) {
+                if (s.getSoldierClass() == SoldierClass.HEALER
+                        || s.getSoldierClass() == SoldierClass.ARCHER) {
+                    setTarget(s);
+                    return;
+                }
+            }
+            if (!soldiers.isEmpty()) { setTarget(soldiers.get(0)); return; }
+            List<Villager> villagers = level().getEntitiesOfClass(
+                    Villager.class, getBoundingBox().inflate(64), LivingEntity::isAlive);
+            if (!villagers.isEmpty()) {
+                villagers.sort(Comparator.comparingDouble(this::distanceToSqr));
+                setTarget(villagers.get(0));
+                return;
+            }
+            Player p = level().getNearestPlayer(this, 64);
+            if (p != null && !p.isCreative() && !p.isSpectator()) setTarget(p);
+        }
+
+        private void steerMountToward(Vec3 dest, double blocksPerTick) {
+            if (!(getVehicle() instanceof Mob mount)) return;
+            Vec3 to = dest.subtract(mount.position());
+            double horiz = Math.sqrt(to.x * to.x + to.z * to.z);
+            if (horiz < 0.05) return;
+            double step = Math.min(blocksPerTick, horiz);
+            Vec3 delta = new Vec3(to.x / horiz * step, 0, to.z / horiz * step);
+            float yaw = (float) (Math.atan2(-delta.x, delta.z) * 180.0 / Math.PI);
+            mount.setYRot(yaw);
+            mount.yBodyRot = yaw;
+            mount.yHeadRot = yaw;
+            setYRot(yaw);
+            mount.move(net.minecraft.world.entity.MoverType.SELF, delta);
+            mount.setDeltaMovement(delta.x, mount.getDeltaMovement().y, delta.z);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            if (level().isClientSide) return;
+            if (!horseSpawned) {
+                horseSpawned = true;
+                if (!isPassenger()) spawnHorse();
+            }
+            pickTarget();
+            if (attackCooldown > 0) attackCooldown--;
+            if (knockdownCooldown > 0) knockdownCooldown--;
+            LivingEntity t = getTarget();
+            if (t == null || !t.isAlive()) return;
+            getLookControl().setLookAt(t, 30f, 30f);
+            double dist = distanceTo(t);
+            boolean mounted = isPassenger();
+            if (mounted) {
+                if (dist > 2.4) steerMountToward(t.position(), dist > 8 ? 0.34 : 0.26);
+            } else if (--repathCooldown <= 0) {
+                repathCooldown = 10;
+                getNavigation().moveTo(t, 1.25);
+            }
+            double reach = mounted ? 3.2 : 2.2;
+            if (dist < reach && attackCooldown <= 0) {
+                swing(InteractionHand.MAIN_HAND);
+                boolean hit = doHurtTarget(t);
+                attackCooldown = 20;
+                if (hit && mounted && knockdownCooldown <= 0) {
+                    // Charge knockdown: down for 1s, heavy knockback.
+                    knockdownCooldown = 140;
+                    t.hurt(damageSources().mobAttack(this), 2.0f);
+                    t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 20, 6));
+                    t.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 20, 2));
+                    Vec3 push = t.position().subtract(position());
+                    if (push.lengthSqr() > 0.001) {
+                        push = push.normalize().scale(0.85);
+                        t.setDeltaMovement(push.x, 0.38, push.z);
+                    }
+                    playSound(SoundEvents.HORSE_GALLOP, 1.0f, 0.7f);
+                }
+            }
+        }
+
+        @Override
+        public void addAdditionalSaveData(CompoundTag tag) {
+            super.addAdditionalSaveData(tag);
+            tag.putBoolean("VSHorseSpawned", horseSpawned);
+        }
+
+        @Override
+        public void readAdditionalSaveData(CompoundTag tag) {
+            super.readAdditionalSaveData(tag);
+            horseSpawned = tag.getBoolean("VSHorseSpawned");
+        }
+    }
+
+    // ---------------- Spider scout ----------------
+    /**
+     * Fast wall-climbing scout that rushes villagers first (walls are not
+     * absolute). Poisonous bite. Invasion waves cap scouts at 8.
+     */
+    public static class SpiderScout extends Spider {
+        public SpiderScout(EntityType<? extends Spider> type, Level level) {
+            super(type, level);
+            setPersistenceRequired();
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Spider.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 16.0)
+                    .add(Attributes.ATTACK_DAMAGE, 3.5)
+                    .add(Attributes.MOVEMENT_SPEED, 0.36)
+                    .add(Attributes.FOLLOW_RANGE, 64.0);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            if (level().isClientSide || tickCount % 20 != 0) return;
+            // Villagers first, then soldiers, then players.
+            List<Villager> villagers = level().getEntitiesOfClass(
+                    Villager.class, getBoundingBox().inflate(64), LivingEntity::isAlive);
+            if (!villagers.isEmpty()) {
+                villagers.sort(Comparator.comparingDouble(this::distanceToSqr));
+                setTarget(villagers.get(0));
+                return;
+            }
+            List<VillagerSoldierEntity> soldiers = level().getEntitiesOfClass(
+                    VillagerSoldierEntity.class, getBoundingBox().inflate(64), LivingEntity::isAlive);
+            if (!soldiers.isEmpty()) {
+                soldiers.sort(Comparator.comparingDouble(this::distanceToSqr));
+                setTarget(soldiers.get(0));
+                return;
+            }
+            Player p = level().getNearestPlayer(this, 64);
+            if (p != null && !p.isCreative() && !p.isSpectator()) setTarget(p);
+        }
+
+        @Override
+        public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+            boolean hit = super.doHurtTarget(target);
+            if (hit && target instanceof LivingEntity living && random.nextFloat() < 0.35f)
+                living.addEffect(new MobEffectInstance(MobEffects.POISON, 60, 0));
+            return hit;
         }
     }
 }

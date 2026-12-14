@@ -7,7 +7,8 @@ public enum SoldierClass {
     HEALER("healer", 22.0, 2.0, 0.31, 2.0, 0.2),
     ELITE("elite", 40.0, 7.0, 0.32, 3.0, 0.7),
     PATROL("patrol", 24.0, 6.0, 0.36, 2.5, 0.6),
-    KNIGHT("knight", 60.0, 9.0, 0.32, 4.0, 0.8);
+    KNIGHT("knight", 60.0, 9.0, 0.32, 4.0, 0.8),
+    AMMO_RUNNER("ammo_runner", 20.0, 2.0, 0.34, 2.0, 0.2);
 
     public final String id;
     public final double baseHealth;

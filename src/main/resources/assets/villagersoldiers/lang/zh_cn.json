@@ -32,7 +32,7 @@
   "item.villagersoldiers.xp_crystal": "经验结晶",
   "item.villagersoldiers.war_banner": "亡灵战旗",
   "message.villagersoldiers.blood_moon_warning": "血月将至：明晚亡灵军势将进攻村庄，做好守备！",
-  "message.villagersoldiers.invasion_start": "亡灵军势来袭！共 %s 只亡灵正在逼近村庄！",
+  "message.villagersoldiers.invasion_start": "血月当空，亡灵军势来袭！共四波进攻，守住村庄！",
   "message.villagersoldiers.invasion_victory": "守村成功！亡灵军势已被击退，战利品已出现在村庄中心。",
   "message.villagersoldiers.invasion_defeat": "守军全灭……亡灵军势撤退了，村庄陷入衰败。",
   "message.villagersoldiers.invasion_active": "亡灵入侵正在进行中！",
@@ -42,5 +42,16 @@
   "message.villagersoldiers.knight_need_level": "晋升骑士需要精英 Lv.15，当前 Lv.%s",
   "message.villagersoldiers.knight_promoted": "晋升成功：村民骑士 Lv.%s（等级/背包保留）",
   "block.villagersoldiers.barracks": "军营",
-  "message.villagersoldiers.barracks_bound": "军营已绑定 %s 名士兵，夜间将回营休息回血"
+  "message.villagersoldiers.barracks_bound": "军营已绑定 %s 名士兵，夜间将回营休息回血",
+  "entity.villagersoldiers.creeper_bomber": "苦力怕爆破兵",
+  "entity.villagersoldiers.skeleton_rider": "骷髅骑手",
+  "entity.villagersoldiers.spider_scout": "蜘蛛斥候",
+  "item.villagersoldiers.creeper_bomber_spawn_egg": "苦力怕爆破兵刷怪蛋",
+  "item.villagersoldiers.skeleton_rider_spawn_egg": "骷髅骑手刷怪蛋",
+  "item.villagersoldiers.spider_scout_spawn_egg": "蜘蛛斥候刷怪蛋",
+  "message.villagersoldiers.invasion_wave": "亡灵军势第 %s/%s 波来袭，共 %s 只！",
+  "message.villagersoldiers.invasion_rest": "第 %s 波已击退！休整 %s 秒，抓紧补给，下一波即将到来！",
+  "entity.villagersoldiers.ammo_runner": "弹药手",
+  "item.villagersoldiers.ammo_runner_spawn_egg": "弹药手刷怪蛋",
+  "block.villagersoldiers.arrow_tower": "箭塔"
 }

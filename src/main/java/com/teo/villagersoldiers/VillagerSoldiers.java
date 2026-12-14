@@ -6,6 +6,8 @@ import com.teo.villagersoldiers.entity.VillagerSoldierEntity;
 import com.teo.villagersoldiers.entity.UndeadLegion;
 import com.teo.villagersoldiers.invasion.InvasionManager;
 import com.teo.villagersoldiers.menu.SoldierMenu;
+import com.teo.villagersoldiers.block.ArrowTowerBlock;
+import com.teo.villagersoldiers.block.ArrowTowerBlockEntity;
 import com.teo.villagersoldiers.block.BarracksBlock;
 import com.teo.villagersoldiers.block.BarracksBlockEntity;
 import com.teo.villagersoldiers.block.SupplyCrateBlock;
@@ -69,6 +71,7 @@ public class VillagerSoldiers {
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> ELITE = regEntity("elite", SoldierClass.ELITE);
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> PATROL = regEntity("patrol", SoldierClass.PATROL);
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> KNIGHT = regEntity("knight", SoldierClass.KNIGHT);
+    public static final RegistryObject<EntityType<VillagerSoldierEntity>> AMMO_RUNNER = regEntity("ammo_runner", SoldierClass.AMMO_RUNNER);
 
     // Undead Legion (v2.0)
     public static final RegistryObject<EntityType<UndeadLegion.ZombieInfantry>> ZOMBIE_INFANTRY =
@@ -83,6 +86,19 @@ public class VillagerSoldiers {
             ENTITIES.register("witch_priest", () -> EntityType.Builder
                     .<UndeadLegion.WitchPriest>of(UndeadLegion.WitchPriest::new, MobCategory.MONSTER)
                     .sized(0.6f, 1.95f).clientTrackingRange(10).build("witch_priest"));
+    // Undead Legion phase 2 (v2.2)
+    public static final RegistryObject<EntityType<UndeadLegion.CreeperBomber>> CREEPER_BOMBER =
+            ENTITIES.register("creeper_bomber", () -> EntityType.Builder
+                    .<UndeadLegion.CreeperBomber>of(UndeadLegion.CreeperBomber::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.7f).clientTrackingRange(10).build("creeper_bomber"));
+    public static final RegistryObject<EntityType<UndeadLegion.SkeletonRider>> SKELETON_RIDER =
+            ENTITIES.register("skeleton_rider", () -> EntityType.Builder
+                    .<UndeadLegion.SkeletonRider>of(UndeadLegion.SkeletonRider::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.99f).clientTrackingRange(10).build("skeleton_rider"));
+    public static final RegistryObject<EntityType<UndeadLegion.SpiderScout>> SPIDER_SCOUT =
+            ENTITIES.register("spider_scout", () -> EntityType.Builder
+                    .<UndeadLegion.SpiderScout>of(UndeadLegion.SpiderScout::new, MobCategory.MONSTER)
+                    .sized(1.4f, 0.9f).clientTrackingRange(10).build("spider_scout"));
 
     public static final RegistryObject<Block> SUPPLY_CRATE = BLOCKS.register("supply_crate",
             () -> new SupplyCrateBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(2.0f).sound(SoundType.WOOD)));
@@ -98,6 +114,15 @@ public class VillagerSoldiers {
     public static final RegistryObject<BlockEntityType<BarracksBlockEntity>> BARRACKS_BE = BLOCK_ENTITIES.register("barracks",
             () -> BlockEntityType.Builder.of(BarracksBlockEntity::new, BARRACKS.get()).build(null));
 
+    public static final RegistryObject<Block> ARROW_TOWER = BLOCKS.register("arrow_tower",
+            () -> new ArrowTowerBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(3.0f).sound(SoundType.WOOD)));
+    public static final RegistryObject<Item> ARROW_TOWER_ITEM = ITEMS.register("arrow_tower",
+            () -> new BlockItem(ARROW_TOWER.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<ArrowTowerBlockEntity>> ARROW_TOWER_BE = BLOCK_ENTITIES.register("arrow_tower",
+            () -> BlockEntityType.Builder.of(ArrowTowerBlockEntity::new, ARROW_TOWER.get()).build(null));
+    public static final RegistryObject<MenuType<com.teo.villagersoldiers.menu.ArrowTowerMenu>> ARROW_TOWER_MENU =
+            MENUS.register("arrow_tower_menu", () -> IForgeMenuType.create(com.teo.villagersoldiers.menu.ArrowTowerMenu::new));
+
     public static final RegistryObject<MenuType<SoldierMenu>> SOLDIER_MENU =
             MENUS.register("soldier_menu", () -> IForgeMenuType.create(SoldierMenu::new));
 
@@ -111,12 +136,19 @@ public class VillagerSoldiers {
     public static final RegistryObject<Item> ELITE_EGG = egg("elite_spawn_egg", ELITE, 0x4AEDD9, 0xD4AF37);
     public static final RegistryObject<Item> PATROL_EGG = egg("patrol_spawn_egg", PATROL, 0x2F5D8A, 0xC0C0C0);
     public static final RegistryObject<Item> KNIGHT_EGG = egg("knight_spawn_egg", KNIGHT, 0x2A2A32, 0xD4AF37);
+    public static final RegistryObject<Item> AMMO_RUNNER_EGG = egg("ammo_runner_spawn_egg", AMMO_RUNNER, 0x8A6B3A, 0xE8E0C8);
     public static final RegistryObject<Item> ZOMBIE_INFANTRY_EGG = ITEMS.register("zombie_infantry_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_INFANTRY, 0x2E4A2E, 0x8A8A8A, new Item.Properties()));
     public static final RegistryObject<Item> SKELETON_CROSSBOWMAN_EGG = ITEMS.register("skeleton_crossbowman_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(SKELETON_CROSSBOWMAN, 0xC8C8C8, 0x3A3A3A, new Item.Properties()));
     public static final RegistryObject<Item> WITCH_PRIEST_EGG = ITEMS.register("witch_priest_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(WITCH_PRIEST, 0x3B2A4A, 0x7A4A9A, new Item.Properties()));
+    public static final RegistryObject<Item> CREEPER_BOMBER_EGG = ITEMS.register("creeper_bomber_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(CREEPER_BOMBER, 0x3A6B2A, 0xC0392B, new Item.Properties()));
+    public static final RegistryObject<Item> SKELETON_RIDER_EGG = ITEMS.register("skeleton_rider_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(SKELETON_RIDER, 0xC8C8C8, 0x2A2A32, new Item.Properties()));
+    public static final RegistryObject<Item> SPIDER_SCOUT_EGG = ITEMS.register("spider_scout_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(SPIDER_SCOUT, 0x2A1A3A, 0xC0392B, new Item.Properties()));
     public static final RegistryObject<Item> UNDEAD_CORE = ITEMS.register("undead_core",
             () -> new Item(new Item.Properties().rarity(net.minecraft.world.item.Rarity.RARE)));
     public static final RegistryObject<Item> XP_CRYSTAL = ITEMS.register("xp_crystal",
@@ -129,9 +161,11 @@ public class VillagerSoldiers {
             .icon(() -> new ItemStack(SOLDIER_EGG.get()))
             .displayItems((params, out) -> {
                 out.accept(SOLDIER_EGG.get()); out.accept(ARCHER_EGG.get());
-                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get());
+                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get());
                 out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
-                out.accept(WITCH_PRIEST_EGG.get()); out.accept(UNDEAD_CORE.get());
+                out.accept(WITCH_PRIEST_EGG.get()); out.accept(CREEPER_BOMBER_EGG.get());
+                out.accept(SKELETON_RIDER_EGG.get()); out.accept(SPIDER_SCOUT_EGG.get());
+                out.accept(UNDEAD_CORE.get());
                 out.accept(XP_CRYSTAL.get()); out.accept(WAR_BANNER.get());
             }).build());
 
@@ -160,9 +194,13 @@ public class VillagerSoldiers {
         event.put(ELITE.get(), VillagerSoldierEntity.createAttributes(SoldierClass.ELITE).build());
         event.put(PATROL.get(), VillagerSoldierEntity.createAttributes(SoldierClass.PATROL).build());
         event.put(KNIGHT.get(), VillagerSoldierEntity.createAttributes(SoldierClass.KNIGHT).build());
+        event.put(AMMO_RUNNER.get(), VillagerSoldierEntity.createAttributes(SoldierClass.AMMO_RUNNER).build());
         event.put(ZOMBIE_INFANTRY.get(), UndeadLegion.ZombieInfantry.createAttributes().build());
         event.put(SKELETON_CROSSBOWMAN.get(), UndeadLegion.SkeletonCrossbowman.createAttributes().build());
         event.put(WITCH_PRIEST.get(), UndeadLegion.WitchPriest.createAttributes().build());
+        event.put(CREEPER_BOMBER.get(), UndeadLegion.CreeperBomber.createAttributes().build());
+        event.put(SKELETON_RIDER.get(), UndeadLegion.SkeletonRider.createAttributes().build());
+        event.put(SPIDER_SCOUT.get(), UndeadLegion.SpiderScout.createAttributes().build());
     }
 
     private void onInteract(PlayerInteractEvent.EntityInteract event) {
@@ -226,6 +264,7 @@ public class VillagerSoldiers {
         else if (held.is(Items.SADDLE)) type = CAVALRY;
         else if (held.is(Items.GOLDEN_APPLE)) type = HEALER;
         else if (held.is(Items.COMPASS)) type = PATROL;
+        else if (held.is(Items.ARROW)) type = AMMO_RUNNER;
         if (type == null) return;
         Player player = event.getEntity();
         VillagerSoldierEntity soldier = type.get().create(event.getLevel());
@@ -267,6 +306,9 @@ public class VillagerSoldiers {
             if (victim instanceof UndeadLegion.WitchPriest) xp = 30;
             else if (victim instanceof UndeadLegion.SkeletonCrossbowman) xp = 20;
             else if (victim instanceof UndeadLegion.ZombieInfantry) xp = 15;
+            else if (victim instanceof UndeadLegion.CreeperBomber) xp = 25;
+            else if (victim instanceof UndeadLegion.SkeletonRider) xp = 25;
+            else if (victim instanceof UndeadLegion.SpiderScout) xp = 15;
             else if (victim instanceof Zombie) xp = 10;
             else if (victim instanceof AbstractSkeleton) xp = 15;
             else if (victim instanceof Creeper) xp = 20;
@@ -311,6 +353,11 @@ public class VillagerSoldiers {
 
     /** Crossbow bolts pierce shields: blocking only halves the damage. */
     private void onLivingHurt(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
+        // Arrow tower arrows deal a fixed 6 damage at any range
+        if (event.getSource().getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow towerArrow
+                && towerArrow.getPersistentData().getBoolean("VSTowerArrow")) {
+            event.setAmount(6.0f);
+        }
         if (event.getSource().getDirectEntity() instanceof net.minecraft.world.entity.projectile.Arrow arrow
                 && arrow.getPersistentData().getBoolean("VSPierce")
                 && event.getEntity().isBlocking()) {
