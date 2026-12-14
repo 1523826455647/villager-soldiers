@@ -111,6 +111,11 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     private float trackedTargetHealth = 0;
     private int targetStaleTicks = 0;
     private UUID ignoredTargetUUID = null;
+    // Knight skills (v2.0)
+    private int warCryCooldown = 0;
+    private int chargeCooldown = 0;
+    private int chargeWindow = 0;
+    private int counterCooldown = 0;
     private int ignoreTicks = 0;
 
     public VillagerSoldierEntity(EntityType<? extends VillagerSoldierEntity> type, Level level, SoldierClass cls) {
@@ -176,7 +181,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         var hp = getAttribute(Attributes.MAX_HEALTH);
         if (hp != null) hp.setBaseValue(soldierClass.baseHealth + (lvl - 1) * soldierClass.healthPerLevel);
         var atk = getAttribute(Attributes.ATTACK_DAMAGE);
-        if (atk != null && (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.CAVALRY || soldierClass == SoldierClass.ELITE || soldierClass == SoldierClass.PATROL))
+        if (atk != null && (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.CAVALRY || soldierClass == SoldierClass.ELITE || soldierClass == SoldierClass.PATROL || soldierClass == SoldierClass.KNIGHT))
             atk.setBaseValue(soldierClass.baseAttack + (lvl - 1) * soldierClass.powerPerLevel);
     }
 
@@ -228,6 +233,12 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 inventory.setItem(6, new ItemStack(Items.BREAD, 8));
                 inventory.setItem(7, new ItemStack(Items.BOW));
             }
+            case KNIGHT -> {
+                equipKnightGear();
+                inventory.setItem(6, new ItemStack(Items.COOKED_BEEF, 20));
+                inventory.setItem(8, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, 3));
+                inventory.setItem(9, new ItemStack(Items.GOLDEN_APPLE, 5));
+            }
             case ELITE -> {
                 inventory.setItem(0, new ItemStack(Items.DIAMOND_SWORD));
                 inventory.setItem(5, new ItemStack(Items.SHIELD));
@@ -237,6 +248,38 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             }
         }
         syncEquipment();
+    }
+
+    private static ItemStack enchanted(net.minecraft.world.item.Item item,
+                                       net.minecraft.world.item.enchantment.Enchantment ench, int lvl,
+                                       net.minecraft.world.item.enchantment.Enchantment ench2, int lvl2) {
+        ItemStack stack = new ItemStack(item);
+        stack.enchant(ench, lvl);
+        if (ench2 != null) stack.enchant(ench2, lvl2);
+        return stack;
+    }
+
+    private void equipKnightGear() {
+        inventory.setItem(0, enchanted(Items.NETHERITE_SWORD,
+                net.minecraft.world.item.enchantment.Enchantments.SHARPNESS, 5,
+                net.minecraft.world.item.enchantment.Enchantments.UNBREAKING, 3));
+        inventory.setItem(5, enchanted(Items.SHIELD,
+                net.minecraft.world.item.enchantment.Enchantments.UNBREAKING, 3, null, 0));
+        inventory.setItem(1, enchanted(Items.NETHERITE_HELMET,
+                net.minecraft.world.item.enchantment.Enchantments.ALL_DAMAGE_PROTECTION, 4,
+                net.minecraft.world.item.enchantment.Enchantments.UNBREAKING, 3));
+        inventory.setItem(2, enchanted(Items.NETHERITE_CHESTPLATE,
+                net.minecraft.world.item.enchantment.Enchantments.ALL_DAMAGE_PROTECTION, 4,
+                net.minecraft.world.item.enchantment.Enchantments.UNBREAKING, 3));
+        inventory.setItem(3, enchanted(Items.NETHERITE_LEGGINGS,
+                net.minecraft.world.item.enchantment.Enchantments.ALL_DAMAGE_PROTECTION, 4,
+                net.minecraft.world.item.enchantment.Enchantments.UNBREAKING, 3));
+        inventory.setItem(4, enchanted(Items.NETHERITE_BOOTS,
+                net.minecraft.world.item.enchantment.Enchantments.ALL_DAMAGE_PROTECTION, 4,
+                net.minecraft.world.item.enchantment.Enchantments.UNBREAKING, 3));
+        inventory.setItem(7, enchanted(Items.BOW,
+                net.minecraft.world.item.enchantment.Enchantments.POWER_ARROWS, 5,
+                net.minecraft.world.item.enchantment.Enchantments.UNBREAKING, 3));
     }
 
     private void setArmor(net.minecraft.world.item.Item h, net.minecraft.world.item.Item c,
@@ -306,14 +349,14 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new EatFoodGoal());
         goalSelector.addGoal(2, new RetreatGoal());
-        if (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.CAVALRY || soldierClass == SoldierClass.ELITE)
+        if (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.CAVALRY || soldierClass == SoldierClass.ELITE || soldierClass == SoldierClass.KNIGHT)
             goalSelector.addGoal(2, new ShieldBlockGoal());
         if (soldierClass == SoldierClass.HEALER) {
             goalSelector.addGoal(3, new HealAlliesGoal());
             goalSelector.addGoal(4, new FleeGoal());
         } else if (soldierClass == SoldierClass.ARCHER) {
             goalSelector.addGoal(3, new ArcherGoal());
-        } else if (soldierClass == SoldierClass.PATROL) {
+        } else if (soldierClass == SoldierClass.PATROL || soldierClass == SoldierClass.KNIGHT) {
             goalSelector.addGoal(3, new PatrolCombatGoal());
         } else if (soldierClass == SoldierClass.CAVALRY) {
             goalSelector.addGoal(3, new CavalryChargeGoal());
@@ -344,6 +387,16 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     @Override
     public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
         boolean ok = super.doHurtTarget(target);
+        // Knight charge impact: bonus damage + heavy knockback on the dash hit
+        if (ok && soldierClass == SoldierClass.KNIGHT && chargeWindow > 0
+                && target instanceof LivingEntity le && !level().isClientSide) {
+            chargeWindow = 0;
+            le.hurt(damageSources().mobAttack(this), 6.0f);
+            Vec3 dir = le.position().subtract(position());
+            if (dir.lengthSqr() > 0.01) { dir = dir.normalize().scale(1.4); le.push(dir.x, 0.5, dir.z); }
+            if (level() instanceof ServerLevel sl)
+                sl.sendParticles(ParticleTypes.CRIT, le.getX(), le.getY() + 1.0, le.getZ(), 16, 0.4, 0.4, 0.4, 0.2);
+        }
         if (ok && soldierClass == SoldierClass.CAVALRY && isPassenger() && target instanceof LivingEntity le) {
             double speed = getVehicle() != null ? getVehicle().getDeltaMovement().horizontalDistance() : 0;
             if (speed > 0.12) {
@@ -353,7 +406,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             }
         }
         // Swordsman sweep: nearby enemies around the main target take fixed 2 damage + knockback
-        if (ok && (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.ELITE || soldierClass == SoldierClass.PATROL) && target instanceof LivingEntity le && !level().isClientSide) {
+        if (ok && (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.ELITE || soldierClass == SoldierClass.PATROL || soldierClass == SoldierClass.KNIGHT) && target instanceof LivingEntity le && !level().isClientSide) {
             float sweep = 2.0f;
             for (Mob e : level().getEntitiesOfClass(Mob.class, le.getBoundingBox().inflate(2.2),
                     m -> m != le && m instanceof Enemy && m.isAlive() && !(m instanceof VillagerSoldierEntity))) {
@@ -480,6 +533,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         double leash = pursuing ? PURSUIT_RADIUS : 48;
         if (t != null && !alarmExempt && (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && t.distanceToSqr(Vec3.atCenterOf(getGuardPos())) > leash * leash) setTarget(null);
         if (t != null && (t instanceof Player || t instanceof Villager || t instanceof VillagerSoldierEntity)) setTarget(null);
+        if (soldierClass == SoldierClass.KNIGHT) tickKnightSkills();
         // cavalry remount / new horse
         if (soldierClass == SoldierClass.CAVALRY && !isPassenger()) {
             if (horseCooldown > 0) horseCooldown--;
@@ -488,6 +542,51 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                         h -> h.isTamed() && h.getPassengers().isEmpty());
                 if (!horses.isEmpty()) { startRiding(horses.get(0), true); }
                 else if (getTarget() == null) { spawnHorse(); horseCooldown = 600; }
+            }
+        }
+    }
+
+    /** Knight skills: war cry, charge dash, last stand. (Block counter is in hurt().) */
+    private void tickKnightSkills() {
+        if (warCryCooldown > 0) warCryCooldown--;
+        if (chargeCooldown > 0) chargeCooldown--;
+        if (chargeWindow > 0) chargeWindow--;
+        if (counterCooldown > 0) counterCooldown--;
+        LivingEntity target = getTarget();
+        boolean engaged = target != null && target.isAlive() && target instanceof Enemy;
+        // Last stand: below 30% HP gain Resistance II and never retreat
+        if (getHealth() / getMaxHealth() < 0.30f) {
+            retreating = false;
+            retreatCooldownTicks = Math.max(retreatCooldownTicks, 100);
+            addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 60, 1, false, true));
+            if (tickCount % 10 == 0 && level() instanceof ServerLevel sl)
+                sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.2, getZ(), 4, 0.3, 0.4, 0.3, 0.02);
+        }
+        // War cry: every 20s while engaged, buff nearby allies
+        if (engaged && warCryCooldown <= 0) {
+            warCryCooldown = 400;
+            for (LivingEntity ally : level().getEntitiesOfClass(LivingEntity.class,
+                    getBoundingBox().inflate(12),
+                    e -> (e instanceof VillagerSoldierEntity || e instanceof Player) && e.isAlive())) {
+                ally.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 200, 0));
+                ally.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 200, 0));
+            }
+            level().playSound(null, blockPosition(), SoundEvents.RAID_HORN.value(),
+                    SoundSource.NEUTRAL, 2.0f, 1.4f);
+            if (level() instanceof ServerLevel sl)
+                sl.sendParticles(ParticleTypes.NOTE, getX(), getY() + 2.4, getZ(), 16, 0.5, 0.2, 0.5, 0.05);
+        }
+        // Charge: dash at a target 5-12 blocks away, next hit is empowered
+        if (engaged && chargeCooldown <= 0 && eatingTicks <= 0) {
+            double dist = distanceTo(target);
+            if (dist >= 5 && dist <= 12 && hasLineOfSight(target)) {
+                chargeCooldown = 240; // 12s
+                chargeWindow = 30;
+                Vec3 dir = target.position().subtract(position()).normalize().scale(1.15);
+                setDeltaMovement(dir.x, 0.25, dir.z);
+                hasImpulse = true;
+                level().playSound(null, blockPosition(), SoundEvents.HORSE_GALLOP,
+                        SoundSource.NEUTRAL, 0.8f, 1.2f);
             }
         }
     }
@@ -567,6 +666,19 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             if (shield.is(Items.SHIELD)) {
                 shield.hurtAndBreak(1 + (int) amount, this, e -> e.broadcastBreakEvent(EquipmentSlot.OFFHAND));
                 syncEquipment();
+            }
+            // Knight block counter: a successful block answers with an immediate strike
+            if (soldierClass == SoldierClass.KNIGHT && counterCooldown <= 0
+                    && source.getEntity() instanceof LivingEntity attacker
+                    && attacker instanceof Enemy && distanceTo(attacker) < 4.0) {
+                counterCooldown = 60;
+                swing(InteractionHand.MAIN_HAND);
+                attacker.hurt(damageSources().mobAttack(this), 7.0f);
+                Vec3 dir = attacker.position().subtract(position());
+                if (dir.lengthSqr() > 0.01) { dir = dir.normalize().scale(0.8); attacker.push(dir.x, 0.35, dir.z); }
+                if (level() instanceof ServerLevel sl)
+                    sl.sendParticles(ParticleTypes.CRIT, attacker.getX(), attacker.getY() + 1.0,
+                            attacker.getZ(), 10, 0.3, 0.3, 0.3, 0.15);
             }
             // axe disables shield (vanilla-style shield cooldown)
             if (source.getEntity() instanceof LivingEntity attacker
@@ -880,14 +992,17 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             if (dist > 8) {
                 swapWeapon(true);
                 aimingTicks = 10;
-                if (dist > 22) getNavigation().moveTo(t, 1.15);
+                // knights press forward under bow fire instead of sniping from max range
+                double closeRange = soldierClass == SoldierClass.KNIGHT ? 14 : 22;
+                if (dist > closeRange) getNavigation().moveTo(t, 1.15);
                 else getNavigation().stop();
                 if (dist <= 24 && shootCooldown <= 0 && hasLineOfSight(t)) {
                     Arrow arrow = new Arrow(level(), VillagerSoldierEntity.this);
                     double dx = t.getX() - getX(), dy = t.getY(0.6) - arrow.getY(), dz = t.getZ() - getZ();
                     double horiz = Math.sqrt(dx * dx + dz * dz);
-                    arrow.shoot(dx, dy + horiz * 0.12, dz, 1.6f, 4.0f);
-                    arrow.setBaseDamage(arrowDamage() / 2.0);
+                    boolean knight = soldierClass == SoldierClass.KNIGHT;
+                    arrow.shoot(dx, dy + horiz * 0.12, dz, 1.7f, knight ? 1.0f : 4.0f);
+                    arrow.setBaseDamage(arrowDamage() / 2.0 + (knight ? 2.0 : 0.0)); // Power V bow
                     arrow.setCritArrow(true);
                     level().addFreshEntity(arrow);
                     level().playSound(null, blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.NEUTRAL, 1.0f, 1.0f);
@@ -932,6 +1047,37 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         }
     }
 
+    /** Elite -> Knight promotion: netherite gear + supplies, level/xp/backpack kept. */
+    public void finishKnightPromotion(float healthRatio) {
+        for (int slot = 0; slot <= 5; slot++) {
+            ItemStack old = inventory.getItem(slot);
+            if (old.isEmpty()) continue;
+            inventory.setItem(slot, ItemStack.EMPTY);
+            boolean stored = false;
+            for (int b = 6; b < INV_SIZE; b++) {
+                if (inventory.getItem(b).isEmpty()) { inventory.setItem(b, old); stored = true; break; }
+            }
+            if (!stored) spawnAtLocation(old);
+        }
+        equipKnightGear();
+        // top up supplies into free backpack slots
+        ItemStack[] supplies = {new ItemStack(Items.COOKED_BEEF, 20),
+                new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, 3), new ItemStack(Items.GOLDEN_APPLE, 5)};
+        for (ItemStack supply : supplies) {
+            for (int b = 6; b < INV_SIZE; b++) {
+                if (inventory.getItem(b).isEmpty()) { inventory.setItem(b, supply); break; }
+            }
+        }
+        applyLevelStats();
+        setHealth(Math.max(1.0f, getMaxHealth() * Math.min(1.0f, healthRatio)));
+        syncEquipment();
+        updateName();
+        if (level() instanceof ServerLevel sl) {
+            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 1.8, getZ(), 50, 0.5, 0.5, 0.5, 0.1);
+            sl.playSound(null, blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.NEUTRAL, 1.0f, 0.6f);
+        }
+    }
+
     private boolean hasAnyFood() {
         for (int i = 6; i < INV_SIZE; i++) {
             ItemStack s = inventory.getItem(i);
@@ -942,7 +1088,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
 
     /** Loot = backpack items that are not food reserves (rotten flesh counts as loot) and not the patrol bow. */
     private boolean isLootSlot(int slot) {
-        if (soldierClass == SoldierClass.PATROL && slot == 7) return false;
+        if ((soldierClass == SoldierClass.PATROL || soldierClass == SoldierClass.KNIGHT) && slot == 7) return false;
         ItemStack s = inventory.getItem(slot);
         if (s.isEmpty()) return false;
         if (s.is(Items.GOLDEN_APPLE) || s.is(Items.ENCHANTED_GOLDEN_APPLE)) return false;
@@ -1050,6 +1196,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         private int repath = 0;
         RetreatGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
         @Override public boolean canUse() {
+            if (soldierClass == SoldierClass.KNIGHT) return false; // last stand: knights don't retreat
             float ratio = getHealth() / getMaxHealth();
             if (ratio >= 0.5f) { retreating = false; return false; }
             if (retreatCooldownTicks > 0) return false;

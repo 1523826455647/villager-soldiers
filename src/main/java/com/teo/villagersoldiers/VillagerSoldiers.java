@@ -3,6 +3,8 @@ package com.teo.villagersoldiers;
 import com.mojang.logging.LogUtils;
 import com.teo.villagersoldiers.client.ClientSetup;
 import com.teo.villagersoldiers.entity.VillagerSoldierEntity;
+import com.teo.villagersoldiers.entity.UndeadLegion;
+import com.teo.villagersoldiers.invasion.InvasionManager;
 import com.teo.villagersoldiers.menu.SoldierMenu;
 import com.teo.villagersoldiers.block.SupplyCrateBlock;
 import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
@@ -63,6 +65,21 @@ public class VillagerSoldiers {
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> HEALER = regEntity("healer", SoldierClass.HEALER);
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> ELITE = regEntity("elite", SoldierClass.ELITE);
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> PATROL = regEntity("patrol", SoldierClass.PATROL);
+    public static final RegistryObject<EntityType<VillagerSoldierEntity>> KNIGHT = regEntity("knight", SoldierClass.KNIGHT);
+
+    // Undead Legion (v2.0)
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieInfantry>> ZOMBIE_INFANTRY =
+            ENTITIES.register("zombie_infantry", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieInfantry>of(UndeadLegion.ZombieInfantry::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.95f).clientTrackingRange(10).build("zombie_infantry"));
+    public static final RegistryObject<EntityType<UndeadLegion.SkeletonCrossbowman>> SKELETON_CROSSBOWMAN =
+            ENTITIES.register("skeleton_crossbowman", () -> EntityType.Builder
+                    .<UndeadLegion.SkeletonCrossbowman>of(UndeadLegion.SkeletonCrossbowman::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.99f).clientTrackingRange(10).build("skeleton_crossbowman"));
+    public static final RegistryObject<EntityType<UndeadLegion.WitchPriest>> WITCH_PRIEST =
+            ENTITIES.register("witch_priest", () -> EntityType.Builder
+                    .<UndeadLegion.WitchPriest>of(UndeadLegion.WitchPriest::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.95f).clientTrackingRange(10).build("witch_priest"));
 
     public static final RegistryObject<Block> SUPPLY_CRATE = BLOCKS.register("supply_crate",
             () -> new SupplyCrateBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(2.0f).sound(SoundType.WOOD)));
@@ -83,13 +100,29 @@ public class VillagerSoldiers {
     public static final RegistryObject<Item> HEALER_EGG = egg("healer_spawn_egg", HEALER, 0xE8E0C8, 0xD4AF37);
     public static final RegistryObject<Item> ELITE_EGG = egg("elite_spawn_egg", ELITE, 0x4AEDD9, 0xD4AF37);
     public static final RegistryObject<Item> PATROL_EGG = egg("patrol_spawn_egg", PATROL, 0x2F5D8A, 0xC0C0C0);
+    public static final RegistryObject<Item> KNIGHT_EGG = egg("knight_spawn_egg", KNIGHT, 0x2A2A32, 0xD4AF37);
+    public static final RegistryObject<Item> ZOMBIE_INFANTRY_EGG = ITEMS.register("zombie_infantry_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_INFANTRY, 0x2E4A2E, 0x8A8A8A, new Item.Properties()));
+    public static final RegistryObject<Item> SKELETON_CROSSBOWMAN_EGG = ITEMS.register("skeleton_crossbowman_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(SKELETON_CROSSBOWMAN, 0xC8C8C8, 0x3A3A3A, new Item.Properties()));
+    public static final RegistryObject<Item> WITCH_PRIEST_EGG = ITEMS.register("witch_priest_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(WITCH_PRIEST, 0x3B2A4A, 0x7A4A9A, new Item.Properties()));
+    public static final RegistryObject<Item> UNDEAD_CORE = ITEMS.register("undead_core",
+            () -> new Item(new Item.Properties().rarity(net.minecraft.world.item.Rarity.RARE)));
+    public static final RegistryObject<Item> XP_CRYSTAL = ITEMS.register("xp_crystal",
+            () -> new Item(new Item.Properties().rarity(net.minecraft.world.item.Rarity.UNCOMMON)));
+    public static final RegistryObject<Item> WAR_BANNER = ITEMS.register("war_banner",
+            () -> new com.teo.villagersoldiers.item.WarBannerItem(new Item.Properties().stacksTo(1)));
 
     public static final RegistryObject<CreativeModeTab> TAB = TABS.register("villager_soldiers", () -> CreativeModeTab.builder()
             .title(Component.translatable("itemGroup.villagersoldiers"))
             .icon(() -> new ItemStack(SOLDIER_EGG.get()))
             .displayItems((params, out) -> {
                 out.accept(SOLDIER_EGG.get()); out.accept(ARCHER_EGG.get());
-                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get());
+                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get());
+                out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
+                out.accept(WITCH_PRIEST_EGG.get()); out.accept(UNDEAD_CORE.get());
+                out.accept(XP_CRYSTAL.get()); out.accept(WAR_BANNER.get());
             }).build());
 
     public VillagerSoldiers() {
@@ -99,6 +132,10 @@ public class VillagerSoldiers {
         MinecraftForge.EVENT_BUS.addListener(this::onInteract);
         MinecraftForge.EVENT_BUS.addListener(this::onDeath);
         MinecraftForge.EVENT_BUS.addListener(this::onEntityJoin);
+        MinecraftForge.EVENT_BUS.addListener(this::onLivingHurt);
+        MinecraftForge.EVENT_BUS.addListener(InvasionManager::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e) ->
+                InvasionManager.registerCommands(e.getDispatcher()));
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> ClientSetup::init);
         LOGGER.info("Villager Soldiers loaded");
     }
@@ -110,28 +147,55 @@ public class VillagerSoldiers {
         event.put(HEALER.get(), VillagerSoldierEntity.createAttributes(SoldierClass.HEALER).build());
         event.put(ELITE.get(), VillagerSoldierEntity.createAttributes(SoldierClass.ELITE).build());
         event.put(PATROL.get(), VillagerSoldierEntity.createAttributes(SoldierClass.PATROL).build());
+        event.put(KNIGHT.get(), VillagerSoldierEntity.createAttributes(SoldierClass.KNIGHT).build());
+        event.put(ZOMBIE_INFANTRY.get(), UndeadLegion.ZombieInfantry.createAttributes().build());
+        event.put(SKELETON_CROSSBOWMAN.get(), UndeadLegion.SkeletonCrossbowman.createAttributes().build());
+        event.put(WITCH_PRIEST.get(), UndeadLegion.WitchPriest.createAttributes().build());
     }
 
     private void onInteract(PlayerInteractEvent.EntityInteract event) {
         if (event.getLevel().isClientSide()) return;
-        // Promotion: diamond right-click a Lv.10+ ordinary swordsman -> elite, keeping level/xp/backpack
+        // Knight promotion: netherite ingot right-click a Lv.15+ elite -> knight
+        if (event.getTarget() instanceof VillagerSoldierEntity eliteSoldier
+                && eliteSoldier.getSoldierClass() == SoldierClass.ELITE
+                && event.getItemStack().is(Items.NETHERITE_INGOT)) {
+            Player player = event.getEntity();
+            if (eliteSoldier.getLevel() < 15) {
+                player.displayClientMessage(Component.translatable(
+                        "message.villagersoldiers.knight_need_level", eliteSoldier.getLevel()), true);
+            } else {
+                VillagerSoldierEntity knight = promoteToKnight(eliteSoldier);
+                if (knight != null) {
+                    if (!player.getAbilities().instabuild) event.getItemStack().shrink(1);
+                    player.displayClientMessage(Component.translatable(
+                            "message.villagersoldiers.knight_promoted", knight.getLevel()), true);
+                }
+            }
+            event.setCanceled(true);
+            event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            return;
+        }
+        // XP crystal: feed a soldier +50 xp
+        if (event.getTarget() instanceof VillagerSoldierEntity fed
+                && event.getItemStack().is(XP_CRYSTAL.get())) {
+            fed.addXp(50);
+            if (!event.getEntity().getAbilities().instabuild) event.getItemStack().shrink(1);
+            event.getEntity().displayClientMessage(Component.translatable(
+                    "message.villagersoldiers.xp_fed", fed.getLevel()), true);
+            event.setCanceled(true);
+            event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            return;
+        }
+        // Promotion: diamond or undead core right-click a Lv.10+ swordsman -> elite
         if (event.getTarget() instanceof VillagerSoldierEntity soldier
                 && soldier.getSoldierClass() == SoldierClass.SOLDIER
-                && event.getItemStack().is(Items.DIAMOND)) {
+                && (event.getItemStack().is(Items.DIAMOND) || event.getItemStack().is(UNDEAD_CORE.get()))) {
             Player player = event.getEntity();
             if (soldier.getLevel() < 10) {
                 player.displayClientMessage(Component.translatable("message.villagersoldiers.promote_need_level", soldier.getLevel()), true);
             } else {
-                VillagerSoldierEntity elite = ELITE.get().create(event.getLevel());
+                VillagerSoldierEntity elite = promoteToElite(soldier);
                 if (elite != null) {
-                    float ratio = soldier.getHealth() / soldier.getMaxHealth();
-                    net.minecraft.nbt.CompoundTag tag = soldier.saveWithoutId(new net.minecraft.nbt.CompoundTag());
-                    tag.remove("UUID");
-                    elite.load(tag);
-                    elite.moveTo(soldier.getX(), soldier.getY(), soldier.getZ(), soldier.getYRot(), 0);
-                    event.getLevel().addFreshEntity(elite);
-                    soldier.discard();
-                    elite.finishPromotion(ratio);
                     if (!player.getAbilities().instabuild) event.getItemStack().shrink(1);
                     player.displayClientMessage(Component.translatable("message.villagersoldiers.promoted", elite.getLevel()), true);
                 }
@@ -143,7 +207,8 @@ public class VillagerSoldiers {
         if (!(event.getTarget() instanceof Villager villager)) return;
         ItemStack held = event.getItemStack();
         RegistryObject<EntityType<VillagerSoldierEntity>> type = null;
-        if (held.is(Items.DIAMOND_SWORD)) type = ELITE;
+        if (held.is(Items.NETHERITE_SWORD)) type = KNIGHT;
+        else if (held.is(Items.DIAMOND_SWORD)) type = ELITE;
         else if (held.is(Items.IRON_SWORD)) type = SOLDIER;
         else if (held.is(Items.BOW)) type = ARCHER;
         else if (held.is(Items.SADDLE)) type = CAVALRY;
@@ -187,7 +252,10 @@ public class VillagerSoldiers {
         if (event.getSource().getEntity() instanceof VillagerSoldierEntity soldier) {
             var victim = event.getEntity();
             int xp;
-            if (victim instanceof Zombie) xp = 10;
+            if (victim instanceof UndeadLegion.WitchPriest) xp = 30;
+            else if (victim instanceof UndeadLegion.SkeletonCrossbowman) xp = 20;
+            else if (victim instanceof UndeadLegion.ZombieInfantry) xp = 15;
+            else if (victim instanceof Zombie) xp = 10;
             else if (victim instanceof AbstractSkeleton) xp = 15;
             else if (victim instanceof Creeper) xp = 20;
             else if (victim instanceof Enemy) xp = Math.max(5, (int) (victim.getMaxHealth() / 2));
@@ -196,4 +264,51 @@ public class VillagerSoldiers {
         }
     }
 
+
+    /** Convert a Lv.10+ swordsman to elite, keeping level/xp/backpack/mode/owner. */
+    public static VillagerSoldierEntity promoteToElite(VillagerSoldierEntity soldier) {
+        if (soldier.getSoldierClass() != SoldierClass.SOLDIER || soldier.getLevel() < 10) return null;
+        VillagerSoldierEntity elite = ELITE.get().create(soldier.level());
+        if (elite == null) return null;
+        float ratio = soldier.getHealth() / soldier.getMaxHealth();
+        net.minecraft.nbt.CompoundTag tag = soldier.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+        tag.remove("UUID");
+        elite.load(tag);
+        elite.moveTo(soldier.getX(), soldier.getY(), soldier.getZ(), soldier.getYRot(), 0);
+        soldier.level().addFreshEntity(elite);
+        soldier.discard();
+        elite.finishPromotion(ratio);
+        return elite;
+    }
+
+    /** Convert a Lv.15+ elite to knight, keeping level/xp/backpack/mode/owner. */
+    public static VillagerSoldierEntity promoteToKnight(VillagerSoldierEntity elite) {
+        if (elite.getSoldierClass() != SoldierClass.ELITE || elite.getLevel() < 15) return null;
+        VillagerSoldierEntity knight = KNIGHT.get().create(elite.level());
+        if (knight == null) return null;
+        float ratio = elite.getHealth() / elite.getMaxHealth();
+        net.minecraft.nbt.CompoundTag tag = elite.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+        tag.remove("UUID");
+        knight.load(tag);
+        knight.moveTo(elite.getX(), elite.getY(), elite.getZ(), elite.getYRot(), 0);
+        elite.level().addFreshEntity(knight);
+        elite.discard();
+        knight.finishKnightPromotion(ratio);
+        return knight;
+    }
+
+    /** Crossbow bolts pierce shields: blocking only halves the damage. */
+    private void onLivingHurt(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
+        if (event.getSource().getDirectEntity() instanceof net.minecraft.world.entity.projectile.Arrow arrow
+                && arrow.getPersistentData().getBoolean("VSPierce")
+                && event.getEntity().isBlocking()) {
+            float pierce = arrow.getPersistentData().getFloat("VSPierceDamage") * 0.5f;
+            if (event.getAmount() < pierce) {
+                event.setAmount(pierce);
+                var blocker = event.getEntity();
+                blocker.getUseItem().hurtAndBreak((int) Math.ceil(pierce), blocker,
+                        e -> e.broadcastBreakEvent(blocker.getUsedItemHand()));
+            }
+        }
+    }
 }
