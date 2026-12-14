@@ -6,7 +6,10 @@ import com.teo.villagersoldiers.entity.VillagerSoldierEntity;
 import com.teo.villagersoldiers.entity.UndeadLegion;
 import com.teo.villagersoldiers.invasion.InvasionManager;
 import com.teo.villagersoldiers.menu.SoldierMenu;
+import com.teo.villagersoldiers.block.BarracksBlock;
+import com.teo.villagersoldiers.block.BarracksBlockEntity;
 import com.teo.villagersoldiers.block.SupplyCrateBlock;
+import com.teo.villagersoldiers.village.VillageLifeHandler;
 import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -88,6 +91,13 @@ public class VillagerSoldiers {
     public static final RegistryObject<BlockEntityType<SupplyCrateBlockEntity>> SUPPLY_CRATE_BE = BLOCK_ENTITIES.register("supply_crate",
             () -> BlockEntityType.Builder.of(SupplyCrateBlockEntity::new, SUPPLY_CRATE.get()).build(null));
 
+    public static final RegistryObject<Block> BARRACKS = BLOCKS.register("barracks",
+            () -> new BarracksBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(2.5f).sound(SoundType.WOOD)));
+    public static final RegistryObject<Item> BARRACKS_ITEM = ITEMS.register("barracks",
+            () -> new BlockItem(BARRACKS.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<BarracksBlockEntity>> BARRACKS_BE = BLOCK_ENTITIES.register("barracks",
+            () -> BlockEntityType.Builder.of(BarracksBlockEntity::new, BARRACKS.get()).build(null));
+
     public static final RegistryObject<MenuType<SoldierMenu>> SOLDIER_MENU =
             MENUS.register("soldier_menu", () -> IForgeMenuType.create(SoldierMenu::new));
 
@@ -119,7 +129,7 @@ public class VillagerSoldiers {
             .icon(() -> new ItemStack(SOLDIER_EGG.get()))
             .displayItems((params, out) -> {
                 out.accept(SOLDIER_EGG.get()); out.accept(ARCHER_EGG.get());
-                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get());
+                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get());
                 out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
                 out.accept(WITCH_PRIEST_EGG.get()); out.accept(UNDEAD_CORE.get());
                 out.accept(XP_CRYSTAL.get()); out.accept(WAR_BANNER.get());
@@ -134,6 +144,8 @@ public class VillagerSoldiers {
         MinecraftForge.EVENT_BUS.addListener(this::onEntityJoin);
         MinecraftForge.EVENT_BUS.addListener(this::onLivingHurt);
         MinecraftForge.EVENT_BUS.addListener(InvasionManager::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onLivingHurt);
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e) ->
                 InvasionManager.registerCommands(e.getDispatcher()));
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> ClientSetup::init);

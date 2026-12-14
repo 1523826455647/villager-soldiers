@@ -1,6 +1,7 @@
 package com.teo.villagersoldiers.entity;
 
 import com.teo.villagersoldiers.SoldierClass;
+import com.teo.villagersoldiers.block.BarracksBlockEntity;
 import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
 import com.teo.villagersoldiers.menu.SoldierMenu;
 import net.minecraft.core.BlockPos;
@@ -79,6 +80,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     private final SoldierClass soldierClass;
     private final SimpleContainer inventory = new SimpleContainer(INV_SIZE);
     private BlockPos guardPos;
+    private BlockPos barracksPos; // v2.1: bound barracks for night rest
     private UUID ownerUUID;
     private int eatingTicks = 0;
     private int eatingSlot = -1;
@@ -134,6 +136,13 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     public int getMode() { return entityData.get(DATA_MODE); }
     public int getPoseFlags() { return entityData.get(DATA_POSE); }
     public BlockPos getGuardPos() { return guardPos != null ? guardPos : blockPosition(); }
+    public BlockPos getBarracksPos() { return barracksPos; }
+    public void bindBarracks(BlockPos pos) { this.barracksPos = pos; }
+    /** Barracks still exists and is in this dimension. */
+    public boolean hasValidBarracks() {
+        return barracksPos != null && !level().isClientSide
+                && level().getBlockEntity(barracksPos) instanceof BarracksBlockEntity;
+    }
     public UUID getOwnerUUID() { return ownerUUID; }
     public void setOwnerUUID(UUID u) { this.ownerUUID = u; }
 
@@ -366,6 +375,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         goalSelector.addGoal(4, new PursuitGoal());
         goalSelector.addGoal(4, new SupplyGoal());
         goalSelector.addGoal(4, new DepositLootGoal());
+        goalSelector.addGoal(4, new BarracksRestGoal());
         goalSelector.addGoal(5, new GuardPatrolGoal());
         goalSelector.addGoal(6, new FollowOwnerGoal());
         goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 8.0f));
@@ -534,6 +544,28 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (t != null && !alarmExempt && (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && t.distanceToSqr(Vec3.atCenterOf(getGuardPos())) > leash * leash) setTarget(null);
         if (t != null && (t instanceof Player || t instanceof Villager || t instanceof VillagerSoldierEntity)) setTarget(null);
         if (soldierClass == SoldierClass.KNIGHT) tickKnightSkills();
+        // barracks (v2.1): auto-bind to a nearby barracks; validate binding
+        if (tickCount % 200 == 0 && (getMode() == MODE_GUARD || getMode() == MODE_PATROL)) {
+            if (barracksPos != null && !hasValidBarracks()) barracksPos = null;
+            if (barracksPos == null) {
+                BlockPos best = null; double bestDist = 48 * 48;
+                for (GlobalPos gp : BarracksBlockEntity.REGISTRY) {
+                    if (!gp.dimension().equals(level().dimension())) continue;
+                    double d = distanceToSqr(Vec3.atCenterOf(gp.pos()));
+                    if (d < bestDist) { bestDist = d; best = gp.pos(); }
+                }
+                if (best != null) barracksPos = best;
+            }
+        }
+        // night rest at the barracks: recover 1 HP every 2s (double the
+        // usual slow recovery), only while no enemy is engaged
+        if (!level().isDay() && getTarget() == null && hasValidBarracks()
+                && distanceToSqr(Vec3.atCenterOf(barracksPos)) < 6 * 6
+                && getHealth() < getMaxHealth() && tickCount % 40 == 0) {
+            heal(1.0f);
+            if (level() instanceof ServerLevel sl)
+                sl.sendParticles(ParticleTypes.HEART, getX(), getY() + 2.0, getZ(), 2, 0.3, 0.2, 0.3, 0.02);
+        }
         // cavalry remount / new horse
         if (soldierClass == SoldierClass.CAVALRY && !isPassenger()) {
             if (horseCooldown > 0) horseCooldown--;
@@ -618,6 +650,11 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         tag.putInt("VSMode", getMode());
         BlockPos g = getGuardPos();
         tag.putInt("GuardX", g.getX()); tag.putInt("GuardY", g.getY()); tag.putInt("GuardZ", g.getZ());
+        if (barracksPos != null) {
+            tag.putInt("BarracksX", barracksPos.getX());
+            tag.putInt("BarracksY", barracksPos.getY());
+            tag.putInt("BarracksZ", barracksPos.getZ());
+        }
         if (ownerUUID != null) tag.putUUID("Owner", ownerUUID);
         ListTag list = new ListTag();
         for (int i = 0; i < INV_SIZE; i++) {
@@ -637,6 +674,9 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 ? new BlockPos(tag.getInt("GuardX"), tag.getInt("GuardY"), tag.getInt("GuardZ"))
                 : blockPosition();
         if (tag.hasUUID("Owner")) ownerUUID = tag.getUUID("Owner");
+        barracksPos = tag.contains("BarracksX")
+                ? new BlockPos(tag.getInt("BarracksX"), tag.getInt("BarracksY"), tag.getInt("BarracksZ"))
+                : null;
         ListTag list = tag.getList("VSInventory", 10);
         for (int i = 0; i < list.size(); i++) {
             CompoundTag it = list.getCompound(i);
@@ -1482,6 +1522,32 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             else if (--repath <= 0) {
                 repath = 15;
                 getNavigation().moveTo(dest.x, dest.y, dest.z, 1.15);
+            }
+        }
+    }
+
+    /** Night rest (v2.1): bound soldiers return to the barracks at night
+     *  and recover there; combat, eating, supply and pursuit take priority,
+     *  and at dawn the guard/patrol goal takes them back to their post. */
+    class BarracksRestGoal extends Goal {
+        private int repath = 0;
+        BarracksRestGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+        @Override public boolean canUse() {
+            return (getMode() == MODE_GUARD || getMode() == MODE_PATROL)
+                    && getTarget() == null && eatingTicks <= 0 && pursuitTicks <= 0
+                    && !level().isDay() && hasValidBarracks();
+        }
+        @Override public boolean canContinueToUse() { return canUse(); }
+        @Override public void tick() {
+            Vec3 dest = Vec3.atCenterOf(barracksPos);
+            if (distanceToSqr(dest) > 4 * 4) {
+                if (isPassenger()) steerMountToward(dest, 0.3);
+                else if (--repath <= 0) {
+                    repath = 20;
+                    getNavigation().moveTo(dest.x, dest.y, dest.z, 1.0);
+                }
+            } else if (!isPassenger()) {
+                getNavigation().stop();
             }
         }
     }

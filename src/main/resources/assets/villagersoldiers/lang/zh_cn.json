@@ -40,5 +40,7 @@
   "entity.villagersoldiers.knight": "村民骑士",
   "item.villagersoldiers.knight_spawn_egg": "村民骑士刷怪蛋",
   "message.villagersoldiers.knight_need_level": "晋升骑士需要精英 Lv.15，当前 Lv.%s",
-  "message.villagersoldiers.knight_promoted": "晋升成功：村民骑士 Lv.%s（等级/背包保留）"
+  "message.villagersoldiers.knight_promoted": "晋升成功：村民骑士 Lv.%s（等级/背包保留）",
+  "block.villagersoldiers.barracks": "军营",
+  "message.villagersoldiers.barracks_bound": "军营已绑定 %s 名士兵，夜间将回营休息回血"
 }

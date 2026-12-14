@@ -40,5 +40,7 @@
   "entity.villagersoldiers.knight": "Villager Knight",
   "item.villagersoldiers.knight_spawn_egg": "Villager Knight Spawn Egg",
   "message.villagersoldiers.knight_need_level": "Knight promotion requires Elite Lv.15, currently Lv.%s",
-  "message.villagersoldiers.knight_promoted": "Promoted: Villager Knight Lv.%s (level/backpack kept)"
+  "message.villagersoldiers.knight_promoted": "Promoted: Villager Knight Lv.%s (level/backpack kept)",
+  "block.villagersoldiers.barracks": "Barracks",
+  "message.villagersoldiers.barracks_bound": "Barracks bound to %s soldiers; they will rest here at night"
 }

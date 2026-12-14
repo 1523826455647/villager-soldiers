@@ -1,0 +1,247 @@
+package com.teo.villagersoldiers.village;
+
+import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
+import com.teo.villagersoldiers.entity.VillagerSoldierEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.server.ServerLifecycleHooks;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Village life systems (v2.1):
+ * 1) Militia: an adult villager attacked by a hostile mob grabs a farm tool
+ *    and fights back (low damage, buys time until soldiers arrive). Trading
+ *    and profession behaviour are untouched; players/soldiers are never
+ *    retaliated against, and a badly hurt villager flees instead.
+ * 2) Production: farmer / weaponsmith / toolsmith / armorer villagers near a
+ *    supply crate periodically produce goods into it. Output is paced by
+ *    in-game time (per-day rates) and scales with villager level; a full
+ *    crate pauses production.
+ */
+public class VillageLifeHandler {
+
+    // ---------------- Militia ----------------
+    private static class Militia {
+        Villager villager;
+        LivingEntity target;
+        int ticksLeft;
+        int attackCd;
+        boolean equippedHoe;
+    }
+    private static final Map<UUID, Militia> MILITIA = new ConcurrentHashMap<>();
+    private static final float MILITIA_DAMAGE = 3.0f;
+
+    public static void onLivingHurt(LivingHurtEvent event) {
+        if (event.getEntity().level().isClientSide) return;
+        if (!(event.getEntity() instanceof Villager villager) || villager.isBaby()) return;
+        if (!(event.getSource().getEntity() instanceof LivingEntity attacker)) return;
+        if (attacker instanceof Player || attacker instanceof Villager
+                || attacker instanceof VillagerSoldierEntity) return;
+        if (!(attacker instanceof Enemy)) return;
+        Militia m = MILITIA.computeIfAbsent(villager.getUUID(), k -> new Militia());
+        m.villager = villager;
+        m.target = attacker;
+        m.ticksLeft = 400; // 20s of fight-back, refreshed by further hits
+        if (villager.getMainHandItem().isEmpty()) {
+            villager.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_HOE));
+            m.equippedHoe = true;
+        }
+    }
+
+    private static void endMilitia(Militia m) {
+        if (m.equippedHoe && m.villager.getMainHandItem().is(Items.IRON_HOE))
+            m.villager.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+    }
+
+    private static void tickMilitia() {
+        Iterator<Militia> it = MILITIA.values().iterator();
+        while (it.hasNext()) {
+            Militia m = it.next();
+            Villager v = m.villager;
+            LivingEntity t = m.target;
+            boolean done = v == null || !v.isAlive() || t == null || !t.isAlive()
+                    || --m.ticksLeft <= 0 || v.distanceToSqr(t) > 32 * 32
+                    || v.getHealth() / v.getMaxHealth() < 0.30f; // badly hurt: flee instead
+            if (done) {
+                if (v != null && v.isAlive()) endMilitia(m);
+                it.remove();
+                continue;
+            }
+            v.getLookControl().setLookAt(t, 30.0f, 30.0f);
+            double dist = v.distanceTo(t);
+            if (dist > 2.2) {
+                if (v.tickCount % 5 == 0) v.getNavigation().moveTo(t, 1.05);
+            } else {
+                v.getNavigation().stop();
+                if (--m.attackCd <= 0) {
+                    m.attackCd = 20;
+                    v.swing(InteractionHand.MAIN_HAND);
+                    t.hurt(v.damageSources().mobAttack(v), MILITIA_DAMAGE);
+                    Vec3 dir = t.position().subtract(v.position());
+                    if (dir.lengthSqr() > 0.01) { dir = dir.normalize().scale(0.35); t.push(dir.x, 0.2, dir.z); }
+                }
+            }
+        }
+    }
+
+    // ---------------- Production ----------------
+    private static int productionInterval(VillagerProfession prof) {
+        if (prof == VillagerProfession.FARMER) return 3000;       // ~8 cycles/day
+        if (prof == VillagerProfession.WEAPONSMITH) return 6000;  // 4 cycles/day
+        if (prof == VillagerProfession.TOOLSMITH) return 9000;    // ~2.6 cycles/day
+        if (prof == VillagerProfession.ARMORER) return 12000;     // 2 cycles/day
+        return -1;
+    }
+
+    private static List<ItemStack> produce(VillagerProfession prof, int level, int cycle) {
+        List<ItemStack> out = new ArrayList<>();
+        if (prof == VillagerProfession.FARMER) {
+            int amount = level >= 5 ? 3 : level >= 3 ? 2 : 1;    // 8-24 bread/day
+            out.add(new ItemStack(Items.BREAD, amount));
+        } else if (prof == VillagerProfession.WEAPONSMITH) {
+            if (cycle % 4 == 3) out.add(new ItemStack(Items.IRON_SWORD)); // 1 sword/day
+            else out.add(new ItemStack(Items.ARROW, 4 + 2 * level));      // arrows otherwise
+        } else if (prof == VillagerProfession.TOOLSMITH) {
+            ItemStack[] rotation = {new ItemStack(Items.IRON_AXE),
+                    new ItemStack(Items.SHIELD), new ItemStack(Items.IRON_PICKAXE)};
+            out.add(rotation[Math.floorMod(cycle, rotation.length)]);
+        } else if (prof == VillagerProfession.ARMORER) {
+            ItemStack[] rotation = {new ItemStack(Items.IRON_HELMET),
+                    new ItemStack(Items.IRON_CHESTPLATE), new ItemStack(Items.IRON_LEGGINGS),
+                    new ItemStack(Items.IRON_BOOTS)};
+            out.add(rotation[Math.floorMod(cycle, rotation.length)]);
+        }
+        return out;
+    }
+
+    private static boolean canFit(SupplyCrateBlockEntity crate, List<ItemStack> stacks) {
+        // simulate insertion on copies of the crate contents
+        List<ItemStack> sim = new ArrayList<>();
+        for (int i = 0; i < crate.getContainerSize(); i++) sim.add(crate.getItem(i).copy());
+        for (ItemStack stack : stacks) {
+            int remaining = stack.getCount();
+            for (ItemStack slot : sim) {
+                if (remaining <= 0) break;
+                if (!slot.isEmpty() && ItemStack.isSameItemSameTags(slot, stack)
+                        && slot.getCount() < slot.getMaxStackSize()) {
+                    int add = Math.min(remaining, slot.getMaxStackSize() - slot.getCount());
+                    slot.grow(add); remaining -= add;
+                }
+            }
+            for (int i = 0; i < sim.size() && remaining > 0; i++) {
+                if (sim.get(i).isEmpty()) {
+                    int add = Math.min(remaining, stack.getMaxStackSize());
+                    sim.set(i, stack.copyWithCount(add)); remaining -= add;
+                }
+            }
+            if (remaining > 0) return false;
+        }
+        return true;
+    }
+
+    private static void insert(SupplyCrateBlockEntity crate, List<ItemStack> stacks) {
+        for (ItemStack stack : stacks) {
+            int remaining = stack.getCount();
+            for (int i = 0; i < crate.getContainerSize() && remaining > 0; i++) {
+                ItemStack slot = crate.getItem(i);
+                if (!slot.isEmpty() && ItemStack.isSameItemSameTags(slot, stack)
+                        && slot.getCount() < slot.getMaxStackSize()) {
+                    int add = Math.min(remaining, slot.getMaxStackSize() - slot.getCount());
+                    slot.grow(add); remaining -= add;
+                }
+            }
+            for (int i = 0; i < crate.getContainerSize() && remaining > 0; i++) {
+                if (crate.getItem(i).isEmpty()) {
+                    int add = Math.min(remaining, stack.getMaxStackSize());
+                    crate.setItem(i, stack.copyWithCount(add)); remaining -= add;
+                }
+            }
+        }
+        crate.setChanged();
+    }
+
+    private static void tickProduction(MinecraftServer server) {
+        for (GlobalPos gp : SupplyCrateBlockEntity.REGISTRY) {
+            ServerLevel level = server.getLevel(gp.dimension());
+            if (level == null) continue;
+            BlockPos cratePos = gp.pos();
+            if (!(level.getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity crate)) continue;
+            Vec3 center = Vec3.atCenterOf(cratePos);
+            List<Villager> villagers = level.getEntitiesOfClass(Villager.class,
+                    new AABB(cratePos).inflate(32),
+                    v -> v.isAlive() && !v.isBaby()
+                            && productionInterval(v.getVillagerData().getProfession()) > 0);
+            for (Villager v : villagers) {
+                // only the nearest crate gets this villager's output
+                boolean nearest = true;
+                for (GlobalPos other : SupplyCrateBlockEntity.REGISTRY) {
+                    if (other.equals(gp) || !other.dimension().equals(gp.dimension())) continue;
+                    if (v.distanceToSqr(Vec3.atCenterOf(other.pos())) < v.distanceToSqr(center)) {
+                        nearest = false; break;
+                    }
+                }
+                if (!nearest) continue;
+                VillagerProfession prof = v.getVillagerData().getProfession();
+                int interval = productionInterval(prof);
+                long now = level.getDayTime();
+                var data = v.getPersistentData();
+                if (!data.contains("VSNextProd")) {
+                    data.putLong("VSNextProd", now + interval / 2);
+                    continue;
+                }
+                if (now < data.getLong("VSNextProd")) continue;
+                if (!level.isDay()) { // work during the day only
+                    data.putLong("VSNextProd", now + 400);
+                    continue;
+                }
+                int cycle = data.getInt("VSProdCycle");
+                List<ItemStack> goods = produce(prof, v.getVillagerData().getLevel(), cycle);
+                if (!canFit(crate, goods)) { // crate full: pause, retry later
+                    data.putLong("VSNextProd", now + 600);
+                    continue;
+                }
+                insert(crate, goods);
+                data.putInt("VSProdCycle", cycle + 1);
+                data.putLong("VSNextProd", now + interval);
+                level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                        v.getX(), v.getY() + 1.8, v.getZ(), 6, 0.3, 0.3, 0.3, 0.02);
+                level.playSound(null, cratePos, SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.5f, 1.2f);
+            }
+        }
+    }
+
+    private static int serverTicks = 0;
+
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        tickMilitia();
+        if (++serverTicks % 20 == 0) {
+            MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+            if (server != null) tickProduction(server);
+        }
+    }
+}
