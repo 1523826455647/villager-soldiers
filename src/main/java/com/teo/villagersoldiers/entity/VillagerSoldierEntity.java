@@ -1,0 +1,1234 @@
+package com.teo.villagersoldiers.entity;
+
+import com.teo.villagersoldiers.SoldierClass;
+import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
+import com.teo.villagersoldiers.menu.SoldierMenu;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.Container;
+import net.minecraft.world.DifficultyInstance;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.SpawnGroupData;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.animal.horse.Horse;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ArmorItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.network.NetworkHooks;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.EnumSet;
+import java.util.List;
+import java.util.UUID;
+
+public class VillagerSoldierEntity extends net.minecraft.world.entity.PathfinderMob implements MenuProvider {
+    public static final int MODE_GUARD = 0, MODE_FOLLOW = 1, MODE_STAY = 2, MODE_PATROL = 3;
+    public static final int MAX_LEVEL = 20;
+    public static final int INV_SIZE = 15; // 0 weapon, 1-4 armor, 5 offhand(shield), 6-14 backpack
+
+    private static final EntityDataAccessor<Integer> DATA_LEVEL = SynchedEntityData.defineId(VillagerSoldierEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_XP = SynchedEntityData.defineId(VillagerSoldierEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_MODE = SynchedEntityData.defineId(VillagerSoldierEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_POSE = SynchedEntityData.defineId(VillagerSoldierEntity.class, EntityDataSerializers.INT);
+    public static final int POSE_BLOCKING = 1, POSE_AIMING = 2, POSE_CASTING = 4;
+
+    private final SoldierClass soldierClass;
+    private final SimpleContainer inventory = new SimpleContainer(INV_SIZE);
+    private BlockPos guardPos;
+    private UUID ownerUUID;
+    private int eatingTicks = 0;
+    private int eatingSlot = -1;
+    private int healCooldown = 0;
+    private int horseCooldown = 0;
+    private int shieldCooldown = 0;
+    private int attackWindow = 0;
+    private int aimingTicks = 0;
+    private int castingTicks = 0;
+    private int alarmCooldown = 0;
+    private int alarmLeashTicks = 0;
+    private UUID alarmTargetUUID = null;
+    private int supplyCooldown = 0;
+    private int depositCooldown = 0;
+    private boolean retreating = false;
+
+    public VillagerSoldierEntity(EntityType<? extends VillagerSoldierEntity> type, Level level, SoldierClass cls) {
+        super(type, level);
+        this.soldierClass = cls;
+        registerGoals(); // Mob constructor called it before soldierClass was set; redo now
+        if (cls == SoldierClass.PATROL) entityData.set(DATA_MODE, MODE_PATROL);
+        this.setPersistenceRequired();
+        this.inventory.addListener(c -> syncEquipment());
+    }
+
+    public SoldierClass getSoldierClass() { return soldierClass; }
+    public SimpleContainer getInventory() { return inventory; }
+    public int getLevel() { return entityData.get(DATA_LEVEL); }
+    public int getXp() { return entityData.get(DATA_XP); }
+    public int getMode() { return entityData.get(DATA_MODE); }
+    public int getPoseFlags() { return entityData.get(DATA_POSE); }
+    public BlockPos getGuardPos() { return guardPos != null ? guardPos : blockPosition(); }
+    public UUID getOwnerUUID() { return ownerUUID; }
+    public void setOwnerUUID(UUID u) { this.ownerUUID = u; }
+
+    public void setMode(int mode) {
+        entityData.set(DATA_MODE, mode);
+        if (mode == MODE_GUARD || mode == MODE_PATROL) guardPos = blockPosition();
+        getNavigation().stop();
+    }
+
+    public int xpForNextLevel() {
+        int lvl = getLevel();
+        if (lvl >= MAX_LEVEL) return Integer.MAX_VALUE;
+        return (int) Math.round(30 * Math.pow(1.35, lvl - 1));
+    }
+
+    public double healAmount() { return 1.0 + (getLevel() - 1) * 0.2; }
+    public double arrowDamage() { return 6.0 + (getLevel() - 1) * 0.5; }
+
+    public void addXp(int amount) {
+        if (level().isClientSide || getLevel() >= MAX_LEVEL) return;
+        int xp = getXp() + amount;
+        int lvl = getLevel();
+        boolean leveled = false;
+        while (lvl < MAX_LEVEL && xp >= (int) Math.round(30 * Math.pow(1.35, lvl - 1))) {
+            xp -= (int) Math.round(30 * Math.pow(1.35, lvl - 1));
+            lvl++; leveled = true;
+        }
+        entityData.set(DATA_XP, xp);
+        if (leveled) {
+            entityData.set(DATA_LEVEL, lvl);
+            applyLevelStats();
+            heal((float) soldierClass.healthPerLevel * 2);
+            if (level() instanceof ServerLevel sl) {
+                sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 1.8, getZ(), 30, 0.5, 0.5, 0.5, 0.1);
+                sl.playSound(null, blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.NEUTRAL, 0.8f, 1.2f);
+            }
+        }
+        updateName();
+    }
+
+    private void applyLevelStats() {
+        int lvl = getLevel();
+        var hp = getAttribute(Attributes.MAX_HEALTH);
+        if (hp != null) hp.setBaseValue(soldierClass.baseHealth + (lvl - 1) * soldierClass.healthPerLevel);
+        var atk = getAttribute(Attributes.ATTACK_DAMAGE);
+        if (atk != null && (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.CAVALRY || soldierClass == SoldierClass.ELITE || soldierClass == SoldierClass.PATROL))
+            atk.setBaseValue(soldierClass.baseAttack + (lvl - 1) * soldierClass.powerPerLevel);
+    }
+
+    private void updateName() {
+        setCustomName(Component.translatable("entity.villagersoldiers." + soldierClass.id)
+                .append(Component.literal(" Lv." + getLevel())));
+        setCustomNameVisible(true);
+    }
+
+    public static AttributeSupplier.Builder createAttributes(SoldierClass cls) {
+        return Mob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH, cls.baseHealth)
+                .add(Attributes.ATTACK_DAMAGE, cls.baseAttack)
+                .add(Attributes.MOVEMENT_SPEED, cls.speed)
+                .add(Attributes.FOLLOW_RANGE, 32.0)
+                .add(Attributes.ARMOR, 0.0);
+    }
+
+    @Override
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        entityData.define(DATA_LEVEL, 1);
+        entityData.define(DATA_XP, 0);
+        entityData.define(DATA_MODE, MODE_GUARD);
+        entityData.define(DATA_POSE, 0);
+    }
+
+    private void equipDefault() {
+        switch (soldierClass) {
+            case SOLDIER, CAVALRY -> {
+                inventory.setItem(0, new ItemStack(Items.IRON_SWORD));
+                inventory.setItem(5, new ItemStack(Items.SHIELD));
+                setArmor(Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS);
+                inventory.setItem(6, new ItemStack(Items.BREAD, 8));
+            }
+            case ARCHER -> {
+                inventory.setItem(0, new ItemStack(Items.BOW));
+                setArmor(Items.CHAINMAIL_HELMET, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, Items.CHAINMAIL_BOOTS);
+                inventory.setItem(6, new ItemStack(Items.BREAD, 8));
+            }
+            case HEALER -> {
+                setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
+                inventory.setItem(6, new ItemStack(Items.GOLDEN_APPLE, 2));
+                inventory.setItem(7, new ItemStack(Items.BREAD, 8));
+            }
+            case PATROL -> {
+                inventory.setItem(0, new ItemStack(Items.IRON_SWORD));
+                setArmor(Items.CHAINMAIL_HELMET, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, Items.CHAINMAIL_BOOTS);
+                inventory.setItem(6, new ItemStack(Items.BREAD, 8));
+                inventory.setItem(7, new ItemStack(Items.BOW));
+            }
+            case ELITE -> {
+                inventory.setItem(0, new ItemStack(Items.DIAMOND_SWORD));
+                inventory.setItem(5, new ItemStack(Items.SHIELD));
+                setArmor(Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS);
+                inventory.setItem(6, new ItemStack(Items.GOLDEN_APPLE, 2));
+                inventory.setItem(7, new ItemStack(Items.COOKED_BEEF, 8));
+            }
+        }
+        syncEquipment();
+    }
+
+    private void setArmor(net.minecraft.world.item.Item h, net.minecraft.world.item.Item c,
+                          net.minecraft.world.item.Item l, net.minecraft.world.item.Item b) {
+        inventory.setItem(1, new ItemStack(h));
+        inventory.setItem(2, new ItemStack(c));
+        inventory.setItem(3, new ItemStack(l));
+        inventory.setItem(4, new ItemStack(b));
+    }
+
+    private void syncEquipment() {
+        if (level().isClientSide) return;
+        setItemSlot(EquipmentSlot.MAINHAND, inventory.getItem(0));
+        setItemSlot(EquipmentSlot.HEAD, inventory.getItem(1));
+        setItemSlot(EquipmentSlot.CHEST, inventory.getItem(2));
+        setItemSlot(EquipmentSlot.LEGS, inventory.getItem(3));
+        setItemSlot(EquipmentSlot.FEET, inventory.getItem(4));
+        setItemSlot(EquipmentSlot.OFFHAND, inventory.getItem(5));
+        for (EquipmentSlot s : EquipmentSlot.values()) setDropChance(s, 0.0f);
+        // Ensure armor actually protects: sum equipped armor defense/toughness into attributes.
+        double defense = 0, toughness = 0;
+        for (int i = 1; i <= 4; i++) {
+            if (inventory.getItem(i).getItem() instanceof ArmorItem ai) {
+                defense += ai.getDefense();
+                toughness += ai.getToughness();
+            }
+        }
+        var armorAttr = getAttribute(Attributes.ARMOR);
+        if (armorAttr != null) armorAttr.setBaseValue(defense);
+        var toughAttr = getAttribute(Attributes.ARMOR_TOUGHNESS);
+        if (toughAttr != null) toughAttr.setBaseValue(toughness);
+    }
+
+    @Nullable
+    @Override
+    public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff, MobSpawnType reason,
+                                        @Nullable SpawnGroupData data, @Nullable CompoundTag tag) {
+        SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data, tag);
+        guardPos = blockPosition();
+        if (inventory.isEmpty()) equipDefault();
+        updateName();
+        if (soldierClass == SoldierClass.CAVALRY) spawnHorse();
+        return d;
+    }
+
+    public void spawnHorse() {
+        if (!(level() instanceof ServerLevel sl) || isPassenger()) return;
+        Horse horse = EntityType.HORSE.create(sl);
+        if (horse == null) return;
+        horse.moveTo(getX(), getY(), getZ(), getYRot(), 0);
+        horse.setTamed(true);
+        horse.setOwnerUUID(ownerUUID != null ? ownerUUID : UUID.randomUUID());
+        horse.equipSaddle(SoundSource.NEUTRAL);
+        horse.getSlot(401).set(new ItemStack(Items.IRON_HORSE_ARMOR));
+        horse.setPersistenceRequired();
+        horse.getAttribute(Attributes.MAX_HEALTH).setBaseValue(30.0);
+        horse.setHealth(30.0f);
+        if (horse.getAttribute(Attributes.MOVEMENT_SPEED) != null)
+            horse.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.35);
+        sl.addFreshEntity(horse);
+        startRiding(horse, true);
+    }
+
+    @Override
+    protected void registerGoals() {
+        if (soldierClass == null) return; // called from Mob constructor before field init
+        goalSelector.addGoal(0, new FloatGoal(this));
+        goalSelector.addGoal(1, new EatFoodGoal());
+        goalSelector.addGoal(2, new RetreatGoal());
+        if (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.CAVALRY || soldierClass == SoldierClass.ELITE)
+            goalSelector.addGoal(2, new ShieldBlockGoal());
+        if (soldierClass == SoldierClass.HEALER) {
+            goalSelector.addGoal(3, new HealAlliesGoal());
+            goalSelector.addGoal(4, new FleeGoal());
+        } else if (soldierClass == SoldierClass.ARCHER) {
+            goalSelector.addGoal(3, new ArcherGoal());
+        } else if (soldierClass == SoldierClass.PATROL) {
+            goalSelector.addGoal(3, new PatrolCombatGoal());
+        } else if (soldierClass == SoldierClass.CAVALRY) {
+            goalSelector.addGoal(3, new CavalryChargeGoal());
+        } else {
+            goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.15, true));
+        }
+        goalSelector.addGoal(4, new SupplyGoal());
+        goalSelector.addGoal(4, new DepositLootGoal());
+        goalSelector.addGoal(5, new GuardPatrolGoal());
+        goalSelector.addGoal(6, new FollowOwnerGoal());
+        goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 8.0f));
+        goalSelector.addGoal(8, new RandomLookAroundGoal(this));
+
+        if (soldierClass != SoldierClass.HEALER) {
+            targetSelector.addGoal(1, new HurtByTargetGoal(this) {
+                @Override public boolean canUse() {
+                    LivingEntity t = getLastHurtByMob();
+                    if (t == null || t instanceof Player || t instanceof Villager || t instanceof VillagerSoldierEntity) return false;
+                    return super.canUse();
+                }
+            });
+            targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Mob.class, 10, true, false,
+                    e -> e instanceof Enemy && !(e instanceof VillagerSoldierEntity)));
+        }
+    }
+
+    @Override
+    public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+        boolean ok = super.doHurtTarget(target);
+        if (ok && soldierClass == SoldierClass.CAVALRY && isPassenger() && target instanceof LivingEntity le) {
+            double speed = getVehicle() != null ? getVehicle().getDeltaMovement().horizontalDistance() : 0;
+            if (speed > 0.12) {
+                le.hurt(damageSources().mobAttack(this), 4.0f);
+                Vec3 dir = le.position().subtract(position()).normalize().scale(1.2);
+                le.push(dir.x, 0.45, dir.z);
+            }
+        }
+        // Swordsman sweep: nearby enemies around the main target take fixed 2 damage + knockback
+        if (ok && (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.ELITE || soldierClass == SoldierClass.PATROL) && target instanceof LivingEntity le && !level().isClientSide) {
+            float sweep = 2.0f;
+            for (Mob e : level().getEntitiesOfClass(Mob.class, le.getBoundingBox().inflate(2.2),
+                    m -> m != le && m instanceof Enemy && m.isAlive() && !(m instanceof VillagerSoldierEntity))) {
+                e.hurt(damageSources().mobAttack(this), sweep);
+                Vec3 dir = e.position().subtract(position());
+                if (dir.lengthSqr() > 0.01) { dir = dir.normalize().scale(0.5); e.push(dir.x, 0.25, dir.z); }
+            }
+            if (level() instanceof ServerLevel sl)
+                sl.sendParticles(ParticleTypes.SWEEP_ATTACK, le.getX(), le.getY() + 1.0, le.getZ(), 1, 0, 0, 0, 0);
+        }
+        return ok;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (level().isClientSide) return;
+        if (healCooldown > 0) healCooldown--;
+        if (shieldCooldown > 0) shieldCooldown--;
+        if (attackWindow > 0) attackWindow--;
+        if (aimingTicks > 0) aimingTicks--;
+        if (castingTicks > 0) castingTicks--;
+        if (alarmCooldown > 0) alarmCooldown--;
+        if (alarmLeashTicks > 0) alarmLeashTicks--;
+        if (supplyCooldown > 0) supplyCooldown--;
+        if (depositCooldown > 0) depositCooldown--;
+        if (retreating && getHealth() / getMaxHealth() >= 0.5f) retreating = false;
+        if (tickCount % 10 == 0) pickupNearbyLoot();
+        int pose = 0;
+        if (isUsingItem() && getUsedItemHand() == InteractionHand.OFF_HAND) pose |= POSE_BLOCKING;
+        if (aimingTicks > 0) pose |= POSE_AIMING;
+        if (castingTicks > 0) pose |= POSE_CASTING;
+        if (pose != entityData.get(DATA_POSE)) entityData.set(DATA_POSE, pose);
+        // reliable target acquisition (mounted riders can fail vanilla sight checks)
+        if (!retreating && soldierClass != SoldierClass.HEALER && getTarget() == null && tickCount % 20 == 0) {
+            List<Mob> foes = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(24),
+                    e -> e instanceof Enemy && e.isAlive() && !(e instanceof VillagerSoldierEntity));
+            foes.sort((a, b) -> Double.compare(distanceToSqr(a), distanceToSqr(b)));
+            if (!foes.isEmpty()) setTarget(foes.get(0));
+        }
+        // alarm: an engaged soldier calls guard/patrol allies within 48 blocks to the same target
+        LivingEntity engaged = getTarget();
+        if (!retreating && engaged != null && engaged.isAlive() && engaged instanceof Enemy && alarmCooldown <= 0) broadcastAlarm(engaged);
+        // leash: drop target too far from guard post (alarm responders may travel beyond their post)
+        LivingEntity t = getTarget();
+        boolean alarmExempt = t != null && alarmLeashTicks > 0 && t.getUUID().equals(alarmTargetUUID);
+        if (t != null && !alarmExempt && (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && t.distanceToSqr(Vec3.atCenterOf(getGuardPos())) > 48 * 48) setTarget(null);
+        if (t != null && (t instanceof Player || t instanceof Villager || t instanceof VillagerSoldierEntity)) setTarget(null);
+        // cavalry remount / new horse
+        if (soldierClass == SoldierClass.CAVALRY && !isPassenger()) {
+            if (horseCooldown > 0) horseCooldown--;
+            else {
+                List<Horse> horses = level().getEntitiesOfClass(Horse.class, getBoundingBox().inflate(12),
+                        h -> h.isTamed() && h.getPassengers().isEmpty());
+                if (!horses.isEmpty()) { startRiding(horses.get(0), true); }
+                else if (getTarget() == null) { spawnHorse(); horseCooldown = 600; }
+            }
+        }
+    }
+
+    @Override
+    protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+        if (!level().isClientSide && player instanceof ServerPlayer sp) {
+            NetworkHooks.openScreen(sp, this, buf -> buf.writeVarInt(getId()));
+        }
+        return InteractionResult.sidedSuccess(level().isClientSide);
+    }
+
+    @Override public Component getDisplayName() {
+        Component custom = getCustomName();
+        if (custom != null) return custom;
+        return Component.translatable("entity.villagersoldiers." + soldierClass.id)
+                .append(Component.literal(" Lv." + getLevel()));
+    }
+    @Nullable @Override
+    public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) {
+        return new SoldierMenu(id, inv, this);
+    }
+
+    @Override
+    public void addAdditionalSaveData(CompoundTag tag) {
+        super.addAdditionalSaveData(tag);
+        tag.putInt("VSLevel", getLevel());
+        tag.putInt("VSXp", getXp());
+        tag.putInt("VSMode", getMode());
+        BlockPos g = getGuardPos();
+        tag.putInt("GuardX", g.getX()); tag.putInt("GuardY", g.getY()); tag.putInt("GuardZ", g.getZ());
+        if (ownerUUID != null) tag.putUUID("Owner", ownerUUID);
+        ListTag list = new ListTag();
+        for (int i = 0; i < INV_SIZE; i++) {
+            ItemStack s = inventory.getItem(i);
+            if (!s.isEmpty()) { CompoundTag it = new CompoundTag(); it.putByte("Slot", (byte) i); s.save(it); list.add(it); }
+        }
+        tag.put("VSInventory", list);
+    }
+
+    @Override
+    public void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag);
+        entityData.set(DATA_LEVEL, Math.max(1, tag.getInt("VSLevel")));
+        entityData.set(DATA_XP, tag.getInt("VSXp"));
+        if (tag.contains("VSMode")) entityData.set(DATA_MODE, tag.getInt("VSMode"));
+        guardPos = tag.contains("GuardX")
+                ? new BlockPos(tag.getInt("GuardX"), tag.getInt("GuardY"), tag.getInt("GuardZ"))
+                : blockPosition();
+        if (tag.hasUUID("Owner")) ownerUUID = tag.getUUID("Owner");
+        ListTag list = tag.getList("VSInventory", 10);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag it = list.getCompound(i);
+            inventory.setItem(it.getByte("Slot") & 255, ItemStack.of(it));
+        }
+        applyLevelStats();
+        // /summon with NBT skips finalizeSpawn; no saved inventory means keep default equipment
+        if (!tag.contains("VSInventory") && inventory.isEmpty()) equipDefault();
+        else syncEquipment();
+        updateName();
+    }
+
+    @Override public boolean removeWhenFarAway(double dist) { return false; }
+    @Override public SoundSource getSoundSource() { return SoundSource.NEUTRAL; }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        boolean wasBlocking = isBlocking();
+        boolean result = super.hurt(source, amount);
+        if (wasBlocking && !level().isClientSide) {
+            ItemStack shield = getOffhandItem();
+            if (shield.is(Items.SHIELD)) {
+                shield.hurtAndBreak(1 + (int) amount, this, e -> e.broadcastBreakEvent(EquipmentSlot.OFFHAND));
+                syncEquipment();
+            }
+            // axe disables shield (vanilla-style shield cooldown)
+            if (source.getEntity() instanceof LivingEntity attacker
+                    && attacker.getMainHandItem().getItem() instanceof net.minecraft.world.item.AxeItem) {
+                stopUsingItem();
+                shieldCooldown = 100;
+                level().playSound(null, blockPosition(), SoundEvents.SHIELD_BREAK, SoundSource.NEUTRAL, 0.8f, 0.8f);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Alarm linkage: when this soldier engages an enemy, guard/patrol allies
+     * within 48 blocks switch to the same target and come to help. A 10s
+     * cooldown (also applied to responders, so alarms don't chain-relay
+     * across the map) prevents horn spam.
+     */
+    private void broadcastAlarm(LivingEntity enemy) {
+        alarmCooldown = 200;
+        List<VillagerSoldierEntity> allies = level().getEntitiesOfClass(VillagerSoldierEntity.class,
+                getBoundingBox().inflate(48),
+                a -> a != this && a.isAlive() && a.soldierClass != SoldierClass.HEALER
+                        && (a.getMode() == MODE_GUARD || a.getMode() == MODE_PATROL));
+        int responders = 0;
+        for (VillagerSoldierEntity ally : allies) {
+            LivingEntity current = ally.getTarget();
+            if (current != null && current.isAlive() && current != enemy) continue; // already busy elsewhere
+            ally.receiveAlarm(enemy);
+            responders++;
+        }
+        if (level() instanceof ServerLevel sl) {
+            sl.playSound(null, blockPosition(), SoundEvents.RAID_HORN.value(), SoundSource.NEUTRAL, 2.5f, 1.0f);
+            sl.sendParticles(ParticleTypes.NOTE, getX(), getY() + 2.3, getZ(), 12, 0.4, 0.2, 0.4, 0.05);
+            sl.sendParticles(ParticleTypes.ANGRY_VILLAGER, getX(), getY() + 2.0, getZ(), 6, 0.3, 0.2, 0.3, 0.02);
+        }
+        if (responders > 0 && level() instanceof ServerLevel sl) {
+            for (VillagerSoldierEntity ally : allies) {
+                if (ally.getTarget() == enemy)
+                    sl.sendParticles(ParticleTypes.NOTE, ally.getX(), ally.getY() + 2.3, ally.getZ(), 4, 0.3, 0.2, 0.3, 0.05);
+            }
+        }
+    }
+
+    private void receiveAlarm(LivingEntity enemy) {
+        setTarget(enemy);
+        alarmTargetUUID = enemy.getUUID();
+        alarmLeashTicks = 600; // 30s to reach and fight beyond the guard post leash
+        alarmCooldown = 200;   // responders don't relay the alarm further
+    }
+
+    /** The mob whose navigation actually moves us (the horse when mounted). */
+    private Mob navMob() {
+        return getVehicle() instanceof Mob m ? m : this;
+    }
+
+    /**
+     * Manually steer the mount toward a point. A ridden horse ignores its own
+     * navigation (travel is driven by the controlling passenger's input, which
+     * a mob rider never provides), so we displace it directly.
+     */
+    private void steerMountToward(Vec3 dest, double blocksPerTick) {
+        if (!(getVehicle() instanceof Mob mount)) return;
+        Vec3 to = dest.subtract(mount.position());
+        double horiz = Math.sqrt(to.x * to.x + to.z * to.z);
+        if (horiz < 0.05) return;
+        double step = Math.min(blocksPerTick, horiz);
+        Vec3 delta = new Vec3(to.x / horiz * step, 0, to.z / horiz * step);
+        float yaw = (float) (Math.atan2(-delta.x, delta.z) * 180.0 / Math.PI);
+        mount.setYRot(yaw);
+        mount.yBodyRot = yaw;
+        mount.yHeadRot = yaw;
+        setYRot(yaw);
+        mount.move(net.minecraft.world.entity.MoverType.SELF, delta);
+        mount.setDeltaMovement(delta.x, mount.getDeltaMovement().y, delta.z);
+    }
+
+    // ---------- Goals ----------
+    class CavalryChargeGoal extends Goal {
+        private int attackCooldown = 0;
+        private int repath = 0;
+        CavalryChargeGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        @Override public boolean canUse() {
+            LivingEntity t = getTarget();
+            return t != null && t.isAlive() && eatingTicks <= 0;
+        }
+        @Override public boolean canContinueToUse() { return canUse(); }
+        @Override public void stop() { navMob().getNavigation().stop(); }
+        @Override public void tick() {
+            LivingEntity t = getTarget();
+            if (t == null) return;
+            getLookControl().setLookAt(t, 30f, 30f);
+            double distSqr = distanceToSqr(t);
+            if (isPassenger()) {
+                if (distSqr > 2.2 * 2.2) steerMountToward(t.position(), 0.34); // gallop
+            } else if (--repath <= 0) {
+                repath = 10;
+                getNavigation().moveTo(t, 1.3);
+            }
+            if (attackCooldown > 0) attackCooldown--;
+            // generous reach: rider sits above the horse, target is on the ground
+            if (distSqr < 3.2 * 3.2 && attackCooldown <= 0) {
+                swing(InteractionHand.MAIN_HAND);
+                doHurtTarget(t);
+                attackCooldown = 20;
+            }
+        }
+    }
+
+    class ShieldBlockGoal extends Goal {
+        private int blockTicks = 0;
+        ShieldBlockGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        private boolean arrowIncoming() {
+            for (Arrow a : level().getEntitiesOfClass(Arrow.class, getBoundingBox().inflate(10))) {
+                if (a.getOwner() == VillagerSoldierEntity.this) continue;
+                Vec3 toMe = position().add(0, 1, 0).subtract(a.position()).normalize();
+                if (a.getDeltaMovement().length() > 0.3 && a.getDeltaMovement().normalize().dot(toMe) > 0.85) return true;
+            }
+            return false;
+        }
+        private int nearbyEnemies() {
+            return level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(5),
+                    e -> e instanceof Enemy && e.isAlive()).size();
+        }
+        @Override public boolean canUse() {
+            if (shieldCooldown > 0 || attackWindow > 0 || eatingTicks > 0) return false;
+            if (soldierClass == SoldierClass.CAVALRY && isPassenger()) return false; // charge, don't turtle on horseback
+            if (!getOffhandItem().is(Items.SHIELD)) return false;
+            LivingEntity t = getTarget();
+            if (arrowIncoming()) return true;
+            if (t == null || !t.isAlive()) return false;
+            double d = distanceTo(t);
+            // block briefly when enemy in striking range, or surrounded; counterattack often
+            return (d < 4.5 && random.nextFloat() < 0.5f) || nearbyEnemies() >= 4;
+        }
+        @Override public boolean canContinueToUse() {
+            return blockTicks > 0 && getOffhandItem().is(Items.SHIELD) && shieldCooldown <= 0;
+        }
+        @Override public void start() {
+            blockTicks = 12 + random.nextInt(9); // 0.6-1.0s block
+            startUsingItem(InteractionHand.OFF_HAND);
+            getNavigation().stop();
+        }
+        @Override public void stop() {
+            stopUsingItem();
+            attackWindow = 50; // drop shield and counterattack for 2.5s
+        }
+        @Override public void tick() {
+            blockTicks--;
+            LivingEntity t = getTarget();
+            if (t != null) getLookControl().setLookAt(t, 30f, 30f);
+            if (!isUsingItem()) startUsingItem(InteractionHand.OFF_HAND);
+        }
+    }
+
+    class EatFoodGoal extends Goal {
+        EatFoodGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        private int findFood(boolean golden) {
+            for (int i = 6; i < INV_SIZE; i++) {
+                ItemStack s = inventory.getItem(i);
+                if (s.isEmpty() || !s.isEdible() || s.is(Items.ROTTEN_FLESH)) continue;
+                boolean isGolden = s.is(Items.GOLDEN_APPLE) || s.is(Items.ENCHANTED_GOLDEN_APPLE);
+                if (isGolden == golden) return i;
+            }
+            return -1;
+        }
+        @Override public boolean canUse() {
+            float ratio = getHealth() / getMaxHealth();
+            if (ratio < 0.30 && findFood(true) >= 0) { eatingSlot = findFood(true); return true; }
+            if (ratio < 0.50 && findFood(false) >= 0) { eatingSlot = findFood(false); return true; }
+            return false;
+        }
+        @Override public boolean canContinueToUse() { return eatingTicks > 0 && eatingSlot >= 0; }
+        @Override public void start() { eatingTicks = 32; getNavigation().stop(); }
+        @Override public void stop() { eatingTicks = 0; eatingSlot = -1; }
+        @Override public void tick() {
+            if (eatingSlot < 0) return;
+            ItemStack s = inventory.getItem(eatingSlot);
+            if (s.isEmpty()) { eatingTicks = 0; return; }
+            setItemSlot(EquipmentSlot.MAINHAND, s);
+            if (eatingTicks % 8 == 0) level().playSound(null, blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.NEUTRAL, 0.7f, 1.0f);
+            if (--eatingTicks <= 0) {
+                FoodProperties food = s.getFoodProperties(VillagerSoldierEntity.this);
+                if (s.is(Items.ENCHANTED_GOLDEN_APPLE)) {
+                    addEffect(new MobEffectInstance(MobEffects.REGENERATION, 400, 1));
+                    addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 2400, 3));
+                    addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 6000, 0));
+                    addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 6000, 0));
+                } else if (s.is(Items.GOLDEN_APPLE)) {
+                    addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 1));
+                    addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 2400, 0));
+                }
+                if (food != null) heal(food.getNutrition());
+                s.shrink(1);
+                syncEquipment();
+            }
+        }
+    }
+
+    class HealAlliesGoal extends Goal {
+        @Override public boolean canUse() { return healCooldown <= 0; }
+        @Override public void tick() {
+            if (healCooldown > 0) return;
+            AABB box = getBoundingBox().inflate(12);
+            List<LivingEntity> allies = level().getEntitiesOfClass(LivingEntity.class, box,
+                    e -> (e instanceof VillagerSoldierEntity || e instanceof Player || e instanceof Villager)
+                            && e.isAlive() && e.getHealth() < e.getMaxHealth());
+            if (allies.isEmpty()) { healCooldown = 20; return; }
+            allies.sort((a, b) -> Float.compare(a.getHealth() / a.getMaxHealth(), b.getHealth() / b.getMaxHealth()));
+            LivingEntity target = allies.get(0);
+            float amount = (float) Math.min(healAmount(), target.getMaxHealth() - target.getHealth());
+            target.heal(amount);
+            getLookControl().setLookAt(target);
+            if (level() instanceof ServerLevel sl)
+                sl.sendParticles(ParticleTypes.HEART, target.getX(), target.getY() + 1.8, target.getZ(), 5, 0.3, 0.3, 0.3, 0.05);
+            level().playSound(null, target.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.NEUTRAL, 0.5f, 1.4f);
+            castingTicks = 24;
+            addXp(Math.max(1, Math.round(amount * 2)));
+            healCooldown = 60; // 3s, single-target only (lowest HP ratio ally)
+        }
+    }
+
+    class FleeGoal extends Goal {
+        FleeGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+        private LivingEntity threat;
+        @Override public boolean canUse() {
+            List<Mob> mobs = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(10),
+                    e -> e instanceof Enemy && e.isAlive());
+            if (mobs.isEmpty()) return false;
+            threat = mobs.get(0); return true;
+        }
+        @Override public void tick() {
+            if (threat == null) return;
+            Vec3 away = position().subtract(threat.position()).normalize().scale(10).add(position());
+            // leash fleeing to the guard post so healers don't kite forever (stalemate)
+            Vec3 guard = Vec3.atCenterOf(getGuardPos());
+            if (away.distanceTo(guard) > 14) away = guard.add(away.subtract(guard).normalize().scale(14));
+            getNavigation().moveTo(away.x, away.y, away.z, 1.2);
+        }
+    }
+
+    class ArcherGoal extends Goal {
+        private int shootCooldown = 0;
+        ArcherGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        @Override public boolean canUse() {
+            LivingEntity t = getTarget();
+            return t != null && t.isAlive() && eatingTicks <= 0;
+        }
+        @Override public void tick() {
+            LivingEntity t = getTarget();
+            if (t == null) return;
+            double dist = distanceTo(t);
+            aimingTicks = 10;
+            getLookControl().setLookAt(t, 30f, 30f);
+            if (dist < 8) {
+                Vec3 away = position().subtract(t.position()).normalize().scale(8).add(position());
+                getNavigation().moveTo(away.x, away.y, away.z, 1.2);
+            } else if (dist > 22) {
+                getNavigation().moveTo(t, 1.1);
+            } else getNavigation().stop();
+            if (shootCooldown > 0) shootCooldown--;
+            if (dist <= 24 && shootCooldown <= 0 && hasLineOfSight(t)) {
+                Arrow arrow = new Arrow(level(), VillagerSoldierEntity.this);
+                double dx = t.getX() - getX(), dy = t.getY(0.6) - arrow.getY(), dz = t.getZ() - getZ();
+                double horiz = Math.sqrt(dx * dx + dz * dz);
+                arrow.shoot(dx, dy + horiz * 0.12, dz, 1.6f, 4.0f);
+                arrow.setBaseDamage(arrowDamage() / 2.0); // arrow damage = base * velocity factor
+                arrow.setCritArrow(true);
+                level().addFreshEntity(arrow);
+                level().playSound(null, blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.NEUTRAL, 1.0f, 1.0f);
+                shootCooldown = Math.max(25, 45 - getLevel());
+            }
+        }
+    }
+
+
+    /** Patrol class: bow beyond 8 blocks, iron sword within 8 blocks, with visible weapon swap. */
+    class PatrolCombatGoal extends Goal {
+        private int shootCooldown = 0;
+        private int meleeCooldown = 0;
+        private boolean bowOut = false;
+        PatrolCombatGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        @Override public boolean canUse() {
+            LivingEntity t = getTarget();
+            return t != null && t.isAlive() && eatingTicks <= 0;
+        }
+        @Override public void stop() { swapWeapon(false); }
+        private void swapWeapon(boolean bow) {
+            if (bow == bowOut) return;
+            bowOut = bow;
+            ItemStack held = bow ? inventory.getItem(7) : inventory.getItem(0);
+            if (held.isEmpty()) held = new ItemStack(bow ? Items.BOW : Items.IRON_SWORD);
+            setItemSlot(EquipmentSlot.MAINHAND, held);
+        }
+        @Override public void tick() {
+            LivingEntity t = getTarget();
+            if (t == null) return;
+            double dist = distanceTo(t);
+            getLookControl().setLookAt(t, 30f, 30f);
+            if (shootCooldown > 0) shootCooldown--;
+            if (meleeCooldown > 0) meleeCooldown--;
+            if (dist > 8) {
+                swapWeapon(true);
+                aimingTicks = 10;
+                if (dist > 22) getNavigation().moveTo(t, 1.15);
+                else getNavigation().stop();
+                if (dist <= 24 && shootCooldown <= 0 && hasLineOfSight(t)) {
+                    Arrow arrow = new Arrow(level(), VillagerSoldierEntity.this);
+                    double dx = t.getX() - getX(), dy = t.getY(0.6) - arrow.getY(), dz = t.getZ() - getZ();
+                    double horiz = Math.sqrt(dx * dx + dz * dz);
+                    arrow.shoot(dx, dy + horiz * 0.12, dz, 1.6f, 4.0f);
+                    arrow.setBaseDamage(arrowDamage() / 2.0);
+                    arrow.setCritArrow(true);
+                    level().addFreshEntity(arrow);
+                    level().playSound(null, blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.NEUTRAL, 1.0f, 1.0f);
+                    shootCooldown = Math.max(25, 45 - getLevel());
+                }
+            } else {
+                swapWeapon(false);
+                getNavigation().moveTo(t, 1.2);
+                if (dist <= 2.2 && meleeCooldown <= 0) {
+                    swing(InteractionHand.MAIN_HAND);
+                    doHurtTarget(t);
+                    meleeCooldown = 14;
+                }
+            }
+        }
+    }
+
+
+    // ---------- Promotion / loot / retreat helpers ----------
+    /** After NBT (level/xp/backpack/mode/owner) was copied onto a fresh elite entity: swap in diamond gear, old gear to backpack or dropped. */
+    public void finishPromotion(float healthRatio) {
+        for (int slot = 0; slot <= 5; slot++) {
+            ItemStack old = inventory.getItem(slot);
+            if (old.isEmpty()) continue;
+            inventory.setItem(slot, ItemStack.EMPTY);
+            boolean stored = false;
+            for (int b = 6; b < INV_SIZE; b++) {
+                if (inventory.getItem(b).isEmpty()) { inventory.setItem(b, old); stored = true; break; }
+            }
+            if (!stored) spawnAtLocation(old);
+        }
+        inventory.setItem(0, new ItemStack(Items.DIAMOND_SWORD));
+        inventory.setItem(5, new ItemStack(Items.SHIELD));
+        setArmor(Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS);
+        applyLevelStats();
+        setHealth(Math.max(1.0f, getMaxHealth() * Math.min(1.0f, healthRatio)));
+        syncEquipment();
+        updateName();
+        if (level() instanceof ServerLevel sl) {
+            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 1.8, getZ(), 40, 0.5, 0.5, 0.5, 0.1);
+            sl.playSound(null, blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.NEUTRAL, 1.0f, 0.8f);
+        }
+    }
+
+    private boolean hasAnyFood() {
+        for (int i = 6; i < INV_SIZE; i++) {
+            ItemStack s = inventory.getItem(i);
+            if (!s.isEmpty() && s.isEdible() && !s.is(Items.ROTTEN_FLESH)) return true;
+        }
+        return false;
+    }
+
+    /** Loot = backpack items that are not food reserves (rotten flesh counts as loot) and not the patrol bow. */
+    private boolean isLootSlot(int slot) {
+        if (soldierClass == SoldierClass.PATROL && slot == 7) return false;
+        ItemStack s = inventory.getItem(slot);
+        if (s.isEmpty()) return false;
+        if (s.is(Items.GOLDEN_APPLE) || s.is(Items.ENCHANTED_GOLDEN_APPLE)) return false;
+        return !s.isEdible() || s.is(Items.ROTTEN_FLESH);
+    }
+
+    private boolean hasLoot() {
+        for (int i = 6; i < INV_SIZE; i++) if (isLootSlot(i)) return true;
+        return false;
+    }
+
+    private void pickupNearbyLoot() {
+        for (ItemEntity drop : level().getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(3.0),
+                e -> e.isAlive() && !e.hasPickUpDelay() && !e.getItem().isEmpty())) {
+            ItemStack stack = drop.getItem();
+            int moved = 0;
+            for (int b = 6; b < INV_SIZE && moved < stack.getCount(); b++) {
+                ItemStack cur = inventory.getItem(b);
+                if (!cur.isEmpty() && ItemStack.isSameItemSameTags(cur, stack) && cur.getCount() < cur.getMaxStackSize()) {
+                    int add = Math.min(stack.getCount() - moved, cur.getMaxStackSize() - cur.getCount());
+                    cur.grow(add); moved += add;
+                }
+            }
+            for (int b = 6; b < INV_SIZE && moved < stack.getCount(); b++) {
+                if (inventory.getItem(b).isEmpty()) {
+                    int add = Math.min(stack.getCount() - moved, stack.getMaxStackSize());
+                    ItemStack copy = stack.copy(); copy.setCount(add);
+                    inventory.setItem(b, copy); moved += add;
+                }
+            }
+            if (moved > 0) {
+                stack.shrink(moved);
+                if (stack.isEmpty()) drop.discard();
+                level().playSound(null, blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.5f, 1.2f);
+            }
+        }
+    }
+
+    private boolean outOfCombat() {
+        if (getTarget() != null && getTarget().isAlive()) return false;
+        if (tickCount - getLastHurtByMobTimestamp() < 100) return false;
+        return level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(12),
+                e -> e instanceof Enemy && e.isAlive() && !(e instanceof VillagerSoldierEntity)).isEmpty();
+    }
+
+    private BlockPos findAnyCrate(boolean needSpaceForLoot) {
+        if (!(level() instanceof ServerLevel sl)) return null;
+        BlockPos best = null;
+        double bestDist = 64.0 * 64.0;
+        for (GlobalPos gp : SupplyCrateBlockEntity.REGISTRY) {
+            if (!gp.dimension().equals(sl.dimension())) continue;
+            BlockPos pos = gp.pos();
+            double d = distanceToSqr(Vec3.atCenterOf(pos));
+            if (d > bestDist || !sl.hasChunkAt(pos)) continue;
+            if (sl.getBlockEntity(pos) instanceof SupplyCrateBlockEntity crate) {
+                if (needSpaceForLoot && !crateCanAcceptLoot(crate)) continue;
+                best = pos; bestDist = d;
+            }
+        }
+        return best;
+    }
+
+    private boolean crateCanAcceptLoot(SupplyCrateBlockEntity crate) {
+        for (int b = 6; b < INV_SIZE; b++) {
+            if (!isLootSlot(b)) continue;
+            ItemStack loot = inventory.getItem(b);
+            for (int i = 0; i < crate.getContainerSize(); i++) {
+                ItemStack cur = crate.getItem(i);
+                if (cur.isEmpty()) return true;
+                if (ItemStack.isSameItemSameTags(cur, loot) && cur.getCount() < cur.getMaxStackSize()) return true;
+            }
+        }
+        return false;
+    }
+
+    private void depositLootInto(SupplyCrateBlockEntity crate) {
+        for (int b = 6; b < INV_SIZE; b++) {
+            if (!isLootSlot(b)) continue;
+            ItemStack loot = inventory.getItem(b);
+            int moved = 0;
+            for (int i = 0; i < crate.getContainerSize() && moved < loot.getCount(); i++) {
+                ItemStack cur = crate.getItem(i);
+                if (!cur.isEmpty() && ItemStack.isSameItemSameTags(cur, loot) && cur.getCount() < cur.getMaxStackSize()) {
+                    int add = Math.min(loot.getCount() - moved, cur.getMaxStackSize() - cur.getCount());
+                    cur.grow(add); moved += add;
+                }
+            }
+            for (int i = 0; i < crate.getContainerSize() && moved < loot.getCount(); i++) {
+                if (crate.getItem(i).isEmpty()) {
+                    int add = Math.min(loot.getCount() - moved, loot.getMaxStackSize());
+                    ItemStack copy = loot.copy(); copy.setCount(add);
+                    crate.setItem(i, copy); moved += add;
+                }
+            }
+            if (moved > 0) loot.shrink(moved);
+            if (loot.isEmpty()) inventory.setItem(b, ItemStack.EMPTY);
+        }
+        crate.setChanged();
+        if (level() instanceof ServerLevel sl)
+            sl.playSound(null, blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.8f, 0.9f);
+    }
+
+    /** Low HP (<25%) and no food: fall back to nearest healer or supply crate until healed past 50%. */
+    class RetreatGoal extends Goal {
+        private int repath = 0;
+        RetreatGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+        @Override public boolean canUse() {
+            float ratio = getHealth() / getMaxHealth();
+            if (ratio >= 0.5f) { retreating = false; return false; }
+            if (hasAnyFood()) return false;
+            return ratio < 0.25f || retreating;
+        }
+        @Override public boolean canContinueToUse() {
+            return getHealth() / getMaxHealth() < 0.5f && !hasAnyFood();
+        }
+        @Override public void start() { retreating = true; setTarget(null); repath = 0; }
+        @Override public void stop() { navMob().getNavigation().stop(); }
+        @Override public void tick() {
+            setTarget(null);
+            Vec3 dest = null;
+            BlockPos cratePos = null;
+            List<VillagerSoldierEntity> healers = level().getEntitiesOfClass(VillagerSoldierEntity.class,
+                    getBoundingBox().inflate(64),
+                    a -> a != VillagerSoldierEntity.this && a.isAlive() && a.soldierClass == SoldierClass.HEALER);
+            if (!healers.isEmpty()) {
+                healers.sort((a, b) -> Double.compare(distanceToSqr(a), distanceToSqr(b)));
+                dest = healers.get(0).position();
+            } else {
+                cratePos = findAnyCrate(false);
+                if (cratePos != null) dest = Vec3.atCenterOf(cratePos);
+            }
+            if (dest == null) dest = Vec3.atCenterOf(getGuardPos());
+            double dist = position().distanceTo(dest);
+            if (dist <= 2.5) {
+                navMob().getNavigation().stop();
+                // at a crate: grab food directly so EatFoodGoal can take over
+                if (cratePos != null && level().getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity crate && needsSupply())
+                    resupplyFrom(crate);
+                return;
+            }
+            if (isPassenger()) steerMountToward(dest, 0.34);
+            else if (--repath <= 0) {
+                repath = 15;
+                getNavigation().moveTo(dest.x, dest.y, dest.z, 1.25);
+            }
+        }
+    }
+
+    /** Out of combat with loot in backpack: deposit it into the nearest supply crate within 64 blocks. */
+    class DepositLootGoal extends Goal {
+        private BlockPos cratePos = null;
+        private int timeout = 0;
+        private int repath = 0;
+        DepositLootGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+        @Override public boolean canUse() {
+            if (level().isClientSide || eatingTicks > 0 || depositCooldown > 0 || retreating) return false;
+            if (tickCount % 20 != 0) return false;
+            if (!hasLoot() || !outOfCombat()) return false;
+            cratePos = findAnyCrate(true);
+            return cratePos != null;
+        }
+        @Override public boolean canContinueToUse() {
+            return cratePos != null && timeout > 0 && outOfCombat() && hasLoot()
+                    && level().getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity;
+        }
+        @Override public void start() { timeout = 600; repath = 0; }
+        @Override public void stop() {
+            cratePos = null;
+            navMob().getNavigation().stop();
+            depositCooldown = 200;
+        }
+        @Override public void tick() {
+            if (cratePos == null) return;
+            timeout--;
+            Vec3 dest = Vec3.atCenterOf(cratePos);
+            if (position().distanceTo(dest) <= 2.5) {
+                if (level().getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity crate) depositLootInto(crate);
+                timeout = 0;
+                return;
+            }
+            if (isPassenger()) steerMountToward(dest, 0.3);
+            else if (--repath <= 0) {
+                repath = 20;
+                getNavigation().moveTo(cratePos.getX() + 0.5, cratePos.getY(), cratePos.getZ() + 0.5, 1.1);
+            }
+        }
+    }
+
+    // ---------- Supply crate ----------
+    private int ordinaryFoodCount() {
+        int n = 0;
+        for (int i = 6; i < INV_SIZE; i++) {
+            ItemStack s = inventory.getItem(i);
+            if (!s.isEmpty() && s.isEdible() && !s.is(Items.ROTTEN_FLESH) && !s.is(Items.GOLDEN_APPLE) && !s.is(Items.ENCHANTED_GOLDEN_APPLE)) n += s.getCount();
+        }
+        return n;
+    }
+
+    private static double durabilityFraction(ItemStack s) {
+        if (s.isEmpty() || !s.isDamageableItem() || s.getMaxDamage() <= 0) return 1.0;
+        return (double) (s.getMaxDamage() - s.getDamageValue()) / s.getMaxDamage();
+    }
+
+    /** Inventory slots holding worn equipment (patrol bow lives in backpack slot 7). */
+    private int[] equipmentSlots() {
+        return soldierClass == SoldierClass.PATROL ? new int[]{0, 1, 2, 3, 4, 5, 7} : new int[]{0, 1, 2, 3, 4, 5};
+    }
+
+    private boolean needsSupply() {
+        if (ordinaryFoodCount() < 2) return true;
+        for (int slot : equipmentSlots()) {
+            ItemStack s = inventory.getItem(slot);
+            if (!s.isEmpty() && s.isDamageableItem() && durabilityFraction(s) < 0.20) return true;
+        }
+        return false;
+    }
+
+    private boolean crateHasUseful(SupplyCrateBlockEntity crate) {
+        boolean needFood = ordinaryFoodCount() < 2;
+        for (int i = 0; i < crate.getContainerSize(); i++) {
+            ItemStack s = crate.getItem(i);
+            if (s.isEmpty()) continue;
+            if (needFood && s.isEdible() && !s.is(Items.GOLDEN_APPLE) && !s.is(Items.ENCHANTED_GOLDEN_APPLE)) return true;
+            for (int slot : equipmentSlots()) {
+                ItemStack worn = inventory.getItem(slot);
+                if (!worn.isEmpty() && worn.isDamageableItem() && durabilityFraction(worn) < 0.20
+                        && s.is(worn.getItem()) && durabilityFraction(s) > durabilityFraction(worn)) return true;
+            }
+        }
+        return false;
+    }
+
+    private BlockPos findSupplyCrate() {
+        if (!(level() instanceof ServerLevel sl)) return null;
+        BlockPos best = null;
+        double bestDist = 64.0 * 64.0;
+        for (GlobalPos gp : SupplyCrateBlockEntity.REGISTRY) {
+            if (!gp.dimension().equals(sl.dimension())) continue;
+            BlockPos pos = gp.pos();
+            double d = distanceToSqr(Vec3.atCenterOf(pos));
+            if (d > bestDist || !sl.hasChunkAt(pos)) continue;
+            if (sl.getBlockEntity(pos) instanceof SupplyCrateBlockEntity crate && crateHasUseful(crate)) {
+                best = pos;
+                bestDist = d;
+            }
+        }
+        return best;
+    }
+
+    private void resupplyFrom(SupplyCrateBlockEntity crate) {
+        // food: top ordinary food up to 8 (golden apples stay in the crate as reserves)
+        for (int i = 0; i < crate.getContainerSize() && ordinaryFoodCount() < 8; i++) {
+            ItemStack s = crate.getItem(i);
+            if (s.isEmpty() || !s.isEdible() || s.is(Items.GOLDEN_APPLE) || s.is(Items.ENCHANTED_GOLDEN_APPLE)) continue;
+            int want = Math.min(8 - ordinaryFoodCount(), s.getCount());
+            int moved = 0;
+            for (int b = 6; b < INV_SIZE && moved < want; b++) {
+                ItemStack cur = inventory.getItem(b);
+                if (!cur.isEmpty() && ItemStack.isSameItemSameTags(cur, s) && cur.getCount() < cur.getMaxStackSize()) {
+                    int add = Math.min(want - moved, cur.getMaxStackSize() - cur.getCount());
+                    cur.grow(add);
+                    moved += add;
+                }
+            }
+            for (int b = 6; b < INV_SIZE && moved < want; b++) {
+                if (inventory.getItem(b).isEmpty()) {
+                    int add = Math.min(want - moved, s.getMaxStackSize());
+                    ItemStack copy = s.copy();
+                    copy.setCount(add);
+                    inventory.setItem(b, copy);
+                    moved += add;
+                }
+            }
+            if (moved > 0) crate.removeItem(i, moved);
+        }
+        // equipment: swap worn-out pieces for better-durability items of the same type
+        for (int slot : equipmentSlots()) {
+            ItemStack worn = inventory.getItem(slot);
+            if (worn.isEmpty() || !worn.isDamageableItem() || durabilityFraction(worn) >= 0.20) continue;
+            int bestSlot = -1;
+            double bestFrac = durabilityFraction(worn);
+            for (int i = 0; i < crate.getContainerSize(); i++) {
+                ItemStack s = crate.getItem(i);
+                if (s.getCount() == 1 && s.is(worn.getItem()) && durabilityFraction(s) > bestFrac) {
+                    bestFrac = durabilityFraction(s);
+                    bestSlot = i;
+                }
+            }
+            if (bestSlot >= 0) {
+                ItemStack replacement = crate.getItem(bestSlot);
+                crate.setItem(bestSlot, worn);
+                inventory.setItem(slot, replacement);
+            }
+        }
+        crate.setChanged();
+        syncEquipment();
+        if (level() instanceof ServerLevel sl) {
+            sl.playSound(null, blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.8f, 1.0f);
+            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 1.8, getZ(), 10, 0.4, 0.4, 0.4, 0.05);
+        }
+    }
+
+    /**
+     * Out of combat, a soldier short on food (<2 ordinary food) or wearing
+     * equipment below 20% durability walks to the nearest useful supply
+     * crate within 64 blocks, tops food up to 8 and swaps worn gear.
+     */
+    class SupplyGoal extends Goal {
+        private BlockPos cratePos = null;
+        private int timeout = 0;
+        private int repath = 0;
+        SupplyGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+
+        @Override public boolean canUse() {
+            if (level().isClientSide || eatingTicks > 0 || supplyCooldown > 0) return false;
+            if (tickCount % 20 != 0) return false;
+            if (!needsSupply() || !outOfCombat()) return false;
+            cratePos = findSupplyCrate();
+            return cratePos != null;
+        }
+
+        @Override public boolean canContinueToUse() {
+            return cratePos != null && timeout > 0 && outOfCombat()
+                    && level().getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity;
+        }
+
+        @Override public void start() { timeout = 600; repath = 0; }
+
+        @Override public void stop() {
+            cratePos = null;
+            navMob().getNavigation().stop();
+            supplyCooldown = 200;
+        }
+
+        @Override public void tick() {
+            if (cratePos == null) return;
+            timeout--;
+            Vec3 dest = Vec3.atCenterOf(cratePos);
+            if (position().distanceTo(dest) <= 2.5) {
+                if (level().getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity crate) resupplyFrom(crate);
+                timeout = 0;
+                return;
+            }
+            if (isPassenger()) {
+                steerMountToward(dest, 0.3);
+            } else if (--repath <= 0) {
+                repath = 20;
+                getNavigation().moveTo(cratePos.getX() + 0.5, cratePos.getY(), cratePos.getZ() + 0.5, 1.1);
+            }
+        }
+    }
+
+    class GuardPatrolGoal extends Goal {
+        private int wait = 0;
+        private Vec3 patrolDest = null;
+        GuardPatrolGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+        @Override public boolean canUse() {
+            return (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && getTarget() == null && eatingTicks <= 0;
+        }
+        @Override public void tick() {
+            BlockPos g = getGuardPos();
+            double radius = getMode() == MODE_PATROL ? (level().isDay() ? 32 : 12) : (soldierClass == SoldierClass.CAVALRY ? 16 : 8); // night watch: patrol shrinks toward post
+            if (distanceToSqr(Vec3.atCenterOf(g)) > (radius + 6) * (radius + 6)) {
+                if (isPassenger()) steerMountToward(Vec3.atCenterOf(g), 0.3);
+                else navMob().getNavigation().moveTo(g.getX() + 0.5, g.getY(), g.getZ() + 0.5, 1.1);
+                return;
+            }
+            if (isPassenger()) {
+                if (patrolDest == null || position().distanceTo(patrolDest) < 1.5) {
+                    if (wait-- > 0) return;
+                    wait = 60 + random.nextInt(120);
+                    double a = random.nextDouble() * Math.PI * 2;
+                    double r = random.nextDouble() * radius;
+                    patrolDest = new Vec3(g.getX() + 0.5 + Math.cos(a) * r, g.getY(), g.getZ() + 0.5 + Math.sin(a) * r);
+                }
+                steerMountToward(patrolDest, 0.16);
+                return;
+            }
+            if (navMob().getNavigation().isDone()) {
+                if (wait-- > 0) return;
+                wait = 60 + random.nextInt(120);
+                double a = random.nextDouble() * Math.PI * 2;
+                double r = random.nextDouble() * radius;
+                navMob().getNavigation().moveTo(g.getX() + 0.5 + Math.cos(a) * r, g.getY(), g.getZ() + 0.5 + Math.sin(a) * r, 0.8);
+            }
+        }
+    }
+
+    class FollowOwnerGoal extends Goal {
+        FollowOwnerGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+        @Override public boolean canUse() { return getMode() == MODE_FOLLOW && getTarget() == null; }
+        @Override public void tick() {
+            Player owner = null;
+            if (ownerUUID != null) owner = level().getPlayerByUUID(ownerUUID);
+            if (owner == null) owner = level().getNearestPlayer(VillagerSoldierEntity.this, 48);
+            if (owner == null) return;
+            double d = distanceTo(owner);
+            if (d > 24 && !isPassenger()) teleportTo(owner.getX() + 1, owner.getY(), owner.getZ() + 1);
+            else if (d > 4) getNavigation().moveTo(owner, 1.15);
+            else getNavigation().stop();
+        }
+    }
+}
