@@ -11,6 +11,9 @@ import net.minecraft.client.renderer.entity.WitchRenderer;
 import net.minecraft.client.renderer.entity.ZombieRenderer;
 import net.minecraft.client.renderer.entity.CreeperRenderer;
 import net.minecraft.client.renderer.entity.SpiderRenderer;
+import net.minecraft.client.renderer.entity.ZombieVillagerRenderer;
+import net.minecraft.client.renderer.entity.WitherSkeletonRenderer;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.resources.ResourceLocation;
 import com.teo.villagersoldiers.entity.UndeadLegion;
 
@@ -41,6 +44,8 @@ public class ClientSetup {
         event.registerEntityRenderer(VillagerSoldiers.CREEPER_BOMBER.get(), CreeperBomberRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.SKELETON_RIDER.get(), SkeletonRiderRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.SPIDER_SCOUT.get(), SpiderScoutRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.ZOMBIE_ELITE.get(), ZombieEliteRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.LICH_KING.get(), LichKingRenderer::new);
     }
 
     static class ZombieInfantryRenderer extends ZombieRenderer {
@@ -73,6 +78,21 @@ public class ClientSetup {
                 new ResourceLocation("villagersoldiers", "textures/entity/skeleton_rider.png");
         SkeletonRiderRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
         @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.AbstractSkeleton e) { return TEX; }
+    }
+    static class ZombieEliteRenderer extends ZombieVillagerRenderer {
+        private static final ResourceLocation TEX =
+                new ResourceLocation("villagersoldiers", "textures/entity/zombie_elite.png");
+        ZombieEliteRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.ZombieVillager e) { return TEX; }
+    }
+    static class LichKingRenderer extends WitherSkeletonRenderer {
+        private static final ResourceLocation TEX =
+                new ResourceLocation("villagersoldiers", "textures/entity/lich_king.png");
+        LichKingRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.AbstractSkeleton e) { return TEX; }
+        @Override protected void scale(net.minecraft.world.entity.monster.AbstractSkeleton e, PoseStack pose, float partial) {
+            pose.scale(1.4f, 1.4f, 1.4f);
+        }
     }
     static class SpiderScoutRenderer extends SpiderRenderer {
         private static final ResourceLocation TEX =

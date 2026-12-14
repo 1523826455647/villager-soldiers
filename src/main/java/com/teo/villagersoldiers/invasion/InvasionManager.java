@@ -37,7 +37,7 @@ import java.util.UUID;
  * Wave 1 scout: spider scouts (capped at 8) + a few infantry.
  * Wave 2 main: infantry + crossbowmen + witch priest, two-pronged.
  * Wave 3 siege: creeper bombers + skeleton riders + infantry escort.
- * Wave 4 decisive: mixed legion (zombie elite / lich king arrive in phase 3).
+ * Wave 4 decisive: lich king boss + zombie elite(s) leading a mixed legion.
  * 30s rest between waves for eating / resupplying from the supply crate.
  * Scale grows with soldier + villager count and challenge level.
  * Victory: all four waves dead -> undead core + xp crystals.
@@ -134,12 +134,12 @@ public final class InvasionManager {
                 add(comp, VillagerSoldiers.SKELETON_RIDER.get(), 2 + ch / 2);
                 add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 3 + extra / 2 + ch);
             }
-            default -> { // decisive
-                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 5 + extra + ch * 2);
-                add(comp, VillagerSoldiers.SKELETON_CROSSBOWMAN.get(), 2 + ch);
-                add(comp, VillagerSoldiers.WITCH_PRIEST.get(), 1 + ch / 2);
-                add(comp, VillagerSoldiers.SKELETON_RIDER.get(), 1 + ch / 2);
-                add(comp, VillagerSoldiers.CREEPER_BOMBER.get(), 1 + ch / 2);
+            default -> { // decisive: lich king + zombie elite lead the legion
+                add(comp, VillagerSoldiers.LICH_KING.get(), 1);
+                add(comp, VillagerSoldiers.ZOMBIE_ELITE.get(), 1 + ch / 3);
+                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 2 + extra + ch * 2);
+                if (ch >= 1) add(comp, VillagerSoldiers.SKELETON_CROSSBOWMAN.get(), ch);
+                if (ch >= 1) add(comp, VillagerSoldiers.SKELETON_RIDER.get(), ch / 2);
                 add(comp, VillagerSoldiers.SPIDER_SCOUT.get(),
                         Math.min(MAX_SPIDER_SCOUTS, 2 + ch));
             }
@@ -284,6 +284,13 @@ public final class InvasionManager {
         for (UUID u : d.wave) {
             Entity e = level.getEntity(u);
             if (e != null && e.isAlive()) alive++;
+        }
+        // Summons (zombie elite / lich king reinforcements) also hold the wave.
+        if (alive == 0) {
+            alive = level.getEntitiesOfClass(Mob.class, new AABB(center).inflate(96),
+                    m -> m.isAlive() && m.getType().getDescriptionId()
+                            .startsWith("entity.villagersoldiers.")
+                            && !(m instanceof VillagerSoldierEntity)).size();
         }
         if (alive > 0) return;
         // Wave cleared.

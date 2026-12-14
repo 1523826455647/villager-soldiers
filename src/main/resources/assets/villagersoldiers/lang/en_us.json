@@ -53,5 +53,9 @@
   "message.villagersoldiers.invasion_rest": "Wave %s repelled! %s seconds to rest and resupply!",
   "entity.villagersoldiers.ammo_runner": "Ammo Runner",
   "item.villagersoldiers.ammo_runner_spawn_egg": "Ammo Runner Spawn Egg",
-  "block.villagersoldiers.arrow_tower": "Arrow Tower"
+  "block.villagersoldiers.arrow_tower": "Arrow Tower",
+  "entity.villagersoldiers.zombie_elite": "Zombie Elite",
+  "entity.villagersoldiers.lich_king": "Lich King",
+  "item.villagersoldiers.zombie_elite_spawn_egg": "Zombie Elite Spawn Egg",
+  "item.villagersoldiers.lich_king_spawn_egg": "Lich King Spawn Egg"
 }

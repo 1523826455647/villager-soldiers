@@ -39,8 +39,17 @@ import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.monster.AbstractSkeleton;
 import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.entity.monster.Witch;
+import net.minecraft.world.entity.monster.WitherSkeleton;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.server.level.ServerBossEvent;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.BossEvent;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerData;
+import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.entity.npc.VillagerType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.ThrownPotion;
@@ -800,6 +809,399 @@ public final class UndeadLegion {
             if (hit && target instanceof LivingEntity living && random.nextFloat() < 0.35f)
                 living.addEffect(new MobEffectInstance(MobEffects.POISON, 60, 0));
             return hit;
+        }
+    }
+
+    // ---------------- Zombie elite (phase 3) ----------------
+    /**
+     * Squad leader: zombie villager in a full diamond set with sword+shield.
+     * Block-counter: raises the shield against incoming hits, then strikes
+     * back with knockback. At half health it roars and summons 2 zombie
+     * infantry (once). Easter egg: vanilla curing still works - weakness +
+     * golden apple converts it back into a villager.
+     */
+    public static class ZombieElite extends ZombieVillager {
+        private int blockTicks = 0;
+        private int blockCooldown = 0;
+        private LivingEntity counterTarget;
+        private boolean summoned = false;
+
+        public ZombieElite(EntityType<? extends ZombieVillager> type, Level level) {
+            super(type, level);
+            equip(this, worn(Items.DIAMOND_SWORD, 0.2),
+                    worn(Items.DIAMOND_HELMET, 0.3), worn(Items.DIAMOND_CHESTPLATE, 0.3),
+                    worn(Items.DIAMOND_LEGGINGS, 0.3), worn(Items.DIAMOND_BOOTS, 0.3));
+            setItemSlot(EquipmentSlot.OFFHAND, worn(Items.SHIELD, 0.2));
+            setPersistenceRequired();
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 45.0)
+                    .add(Attributes.ATTACK_DAMAGE, 6.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.27)
+                    .add(Attributes.FOLLOW_RANGE, 64.0)
+                    .add(Attributes.KNOCKBACK_RESISTANCE, 0.4)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data,
+                                            @Nullable CompoundTag tag) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data, tag);
+            setBaby(false);
+            // No profession: plain zombie-villager look under the diamond set.
+            setVillagerData(new VillagerData(VillagerType.PLAINS, VillagerProfession.NONE, 1));
+            return d;
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float amount) {
+            // Raise the shield before the hit lands so vanilla shield logic
+            // blocks it, then counter after the block window.
+            if (!level().isClientSide && !isConverting() && blockTicks <= 0 && blockCooldown <= 0
+                    && source.getEntity() instanceof LivingEntity attacker
+                    && attacker.isAlive() && !(attacker instanceof ZombieElite)
+                    && distanceTo(attacker) < 8 && random.nextFloat() < 0.5f) {
+                double dx = attacker.getX() - getX(), dz = attacker.getZ() - getZ();
+                setYRot((float) (Math.atan2(-dx, dz) * 180.0 / Math.PI));
+                yBodyRot = getYRot();
+                startUsingItem(InteractionHand.OFF_HAND);
+                blockTicks = 20;
+                blockCooldown = 100;
+                counterTarget = attacker;
+            }
+            return super.hurt(source, amount);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this);
+            if (level().isClientSide) return;
+            if (blockCooldown > 0) blockCooldown--;
+            if (blockTicks > 0) {
+                getNavigation().stop();
+                if (--blockTicks == 0) {
+                    stopUsingItem();
+                    if (counterTarget != null && counterTarget.isAlive()
+                            && distanceTo(counterTarget) < 3.8) {
+                        swing(InteractionHand.MAIN_HAND);
+                        doHurtTarget(counterTarget);
+                        Vec3 push = counterTarget.position().subtract(position());
+                        if (push.lengthSqr() > 0.001) {
+                            push = push.normalize().scale(0.7);
+                            counterTarget.setDeltaMovement(push.x, 0.35, push.z);
+                        }
+                        playSound(SoundEvents.SHIELD_BLOCK, 1.0f, 0.7f);
+                    }
+                    counterTarget = null;
+                }
+            }
+            // Half health: roar and summon 2 infantry, once.
+            if (!summoned && !isConverting() && getHealth() <= getMaxHealth() * 0.5f
+                    && level() instanceof ServerLevel sl) {
+                summoned = true;
+                playSound(SoundEvents.RAVAGER_ROAR, 1.2f, 0.6f);
+                sl.sendParticles(ParticleTypes.ANGRY_VILLAGER, getX(), getY() + 2.1, getZ(),
+                        10, 0.5, 0.3, 0.5, 0.05);
+                for (int i = 0; i < 2; i++) {
+                    ZombieInfantry inf = VillagerSoldiers.ZOMBIE_INFANTRY.get().create(sl);
+                    if (inf == null) continue;
+                    double a = random.nextDouble() * Math.PI * 2;
+                    inf.moveTo(getX() + Math.cos(a) * 2.0, getY(), getZ() + Math.sin(a) * 2.0,
+                            random.nextFloat() * 360, 0);
+                    inf.setPersistenceRequired();
+                    sl.addFreshEntity(inf);
+                }
+            }
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(DamageSource source, int looting, boolean recentlyHit) {
+            super.dropCustomDeathLoot(source, looting, recentlyHit);
+            spawnAtLocation(Items.GOLDEN_APPLE);
+            if (random.nextFloat() < 0.5f) spawnAtLocation(VillagerSoldiers.XP_CRYSTAL.get());
+        }
+
+        @Override
+        public void addAdditionalSaveData(CompoundTag tag) {
+            super.addAdditionalSaveData(tag);
+            tag.putBoolean("VSSummoned", summoned);
+        }
+
+        @Override
+        public void readAdditionalSaveData(CompoundTag tag) {
+            super.readAdditionalSaveData(tag);
+            summoned = tag.getBoolean("VSSummoned");
+        }
+    }
+
+    // ---------------- Lich King boss (phase 3) ----------------
+    /**
+     * Boss: enlarged wither skeleton with a crown, HP 220, diamond set and
+     * enchanted sword. Three phases:
+     *  1 (>66%): mounted charge on a skeleton horse, summons infantry.
+     *  2 (33-66%): dismounts, block-counter + wither nova (telegraphed AoE).
+     *  3 (<33%): enrage - faster, stronger, summons a witch priest, wither hits.
+     * Leads the decisive invasion wave. Drops undead cores + xp crystals.
+     */
+    public static class LichKing extends WitherSkeleton {
+        private final ServerBossEvent bossBar = new ServerBossEvent(
+                Component.translatable("entity.villagersoldiers.lich_king"),
+                BossEvent.BossBarColor.PURPLE, BossEvent.BossBarOverlay.NOTCHED_10);
+        private boolean horseSpawned = false;
+        private boolean priestSummoned = false;
+        private int phase = 1;
+        private int summonCooldown = 300;
+        private int novaCooldown = 160;
+        private int novaTelegraph = -1;
+        private int blockTicks = 0;
+        private int blockCooldown = 0;
+        private LivingEntity counterTarget;
+        private int attackCooldown = 0;
+        private int repathCooldown = 0;
+
+        public LichKing(EntityType<? extends WitherSkeleton> type, Level level) {
+            super(type, level);
+            goalSelector.getAvailableGoals().removeIf(g -> !(g.getGoal() instanceof FloatGoal));
+            ItemStack sword = worn(Items.DIAMOND_SWORD, 0.1);
+            sword.enchant(net.minecraft.world.item.enchantment.Enchantments.SHARPNESS, 2);
+            equip(this, sword,
+                    worn(Items.AIR, 0), worn(Items.DIAMOND_CHESTPLATE, 0.2),
+                    worn(Items.DIAMOND_LEGGINGS, 0.2), worn(Items.DIAMOND_BOOTS, 0.2));
+            setItemSlot(EquipmentSlot.OFFHAND, worn(Items.SHIELD, 0.2));
+            setPersistenceRequired();
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return WitherSkeleton.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 220.0)
+                    .add(Attributes.ATTACK_DAMAGE, 6.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.28)
+                    .add(Attributes.FOLLOW_RANGE, 64.0)
+                    .add(Attributes.KNOCKBACK_RESISTANCE, 0.7);
+        }
+
+        @Override
+        public void startSeenByPlayer(ServerPlayer player) {
+            super.startSeenByPlayer(player);
+            bossBar.addPlayer(player);
+        }
+
+        @Override
+        public void stopSeenByPlayer(ServerPlayer player) {
+            super.stopSeenByPlayer(player);
+            bossBar.removePlayer(player);
+        }
+
+        private void spawnHorse(ServerLevel sl) {
+            SkeletonHorse horse = EntityType.SKELETON_HORSE.create(sl);
+            if (horse == null) return;
+            horse.moveTo(getX(), getY(), getZ(), getYRot(), 0);
+            horse.setTamed(true);
+            horse.equipSaddle(SoundSource.HOSTILE);
+            horse.setPersistenceRequired();
+            horse.getAttribute(Attributes.MAX_HEALTH).setBaseValue(30.0);
+            horse.setHealth(30.0f);
+            if (horse.getAttribute(Attributes.MOVEMENT_SPEED) != null)
+                horse.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.32);
+            horse.addTag("vs_lich_horse");
+            sl.addFreshEntity(horse);
+            startRiding(horse, true);
+        }
+
+        private int allyCount(double range) {
+            return level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(range),
+                    m -> m != this && m.isAlive()
+                            && (m.getMobType() == MobType.UNDEAD || m instanceof WitchPriest)).size();
+        }
+
+        private void summon(ServerLevel sl, EntityType<? extends Mob> type, int count) {
+            for (int i = 0; i < count; i++) {
+                Mob mob = type.create(sl);
+                if (mob == null) continue;
+                double a = random.nextDouble() * Math.PI * 2;
+                mob.moveTo(getX() + Math.cos(a) * 3.0, getY(), getZ() + Math.sin(a) * 3.0,
+                        random.nextFloat() * 360, 0);
+                mob.setPersistenceRequired();
+                sl.addFreshEntity(mob);
+                sl.sendParticles(ParticleTypes.SOUL, mob.getX(), mob.getY() + 1.0, mob.getZ(),
+                        12, 0.4, 0.6, 0.4, 0.03);
+            }
+            playSound(SoundEvents.WITHER_SPAWN, 0.8f, 1.4f);
+        }
+
+        private void witherNova(ServerLevel sl) {
+            sl.sendParticles(ParticleTypes.EXPLOSION, getX(), getY() + 1.0, getZ(),
+                    8, 2.5, 0.5, 2.5, 0.1);
+            playSound(SoundEvents.WITHER_SHOOT, 1.2f, 0.6f);
+            for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class,
+                    getBoundingBox().inflate(6), LivingEntity::isAlive)) {
+                if (e == this || e.getMobType() == MobType.UNDEAD || e instanceof WitchPriest)
+                    continue;
+                if (distanceTo(e) > 6) continue;
+                e.hurt(damageSources().magic(), 4.0f);
+                e.addEffect(new MobEffectInstance(MobEffects.WITHER, 80, 1));
+                Vec3 push = e.position().subtract(position());
+                if (push.lengthSqr() > 0.001) {
+                    push = push.normalize().scale(0.8);
+                    e.setDeltaMovement(push.x, 0.4, push.z);
+                }
+            }
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float amount) {
+            if (!level().isClientSide && phase >= 2 && !isPassenger()
+                    && blockTicks <= 0 && blockCooldown <= 0
+                    && source.getEntity() instanceof LivingEntity attacker
+                    && attacker.isAlive() && distanceTo(attacker) < 8
+                    && random.nextFloat() < 0.5f) {
+                double dx = attacker.getX() - getX(), dz = attacker.getZ() - getZ();
+                setYRot((float) (Math.atan2(-dx, dz) * 180.0 / Math.PI));
+                yBodyRot = getYRot();
+                startUsingItem(InteractionHand.OFF_HAND);
+                blockTicks = 20;
+                blockCooldown = 120;
+                counterTarget = attacker;
+            }
+            return super.hurt(source, amount);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this);
+            if (!(level() instanceof ServerLevel sl)) return;
+            bossBar.setProgress(Math.max(0.0f, getHealth() / getMaxHealth()));
+            if (!horseSpawned) {
+                horseSpawned = true;
+                if (!isPassenger()) spawnHorse(sl);
+            }
+            float ratio = getHealth() / getMaxHealth();
+            int newPhase = ratio > 0.66f ? 1 : (ratio > 0.33f ? 2 : 3);
+            if (newPhase > phase) {
+                phase = newPhase;
+                playSound(SoundEvents.WITHER_SPAWN, 1.2f, 0.8f);
+                sl.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, getX(), getY() + 1.5, getZ(),
+                        40, 0.8, 1.0, 0.8, 0.05);
+                if (phase == 2 && getVehicle() != null) {
+                    // Dismount: the steed crumbles to soul flame.
+                    net.minecraft.world.entity.Entity horse = getVehicle();
+                    stopRiding();
+                    horse.discard();
+                }
+                if (phase == 3) {
+                    getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.36);
+                    getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(10.0);
+                    addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 20 * 60, 0));
+                    if (!priestSummoned) {
+                        priestSummoned = true;
+                        summon(sl, VillagerSoldiers.WITCH_PRIEST.get(), 1);
+                    }
+                }
+            }
+            if (blockCooldown > 0) blockCooldown--;
+            if (blockTicks > 0) {
+                getNavigation().stop();
+                if (--blockTicks == 0) {
+                    stopUsingItem();
+                    if (counterTarget != null && counterTarget.isAlive()
+                            && distanceTo(counterTarget) < 4.2) {
+                        swing(InteractionHand.MAIN_HAND);
+                        doHurtTarget(counterTarget);
+                        Vec3 push = counterTarget.position().subtract(position());
+                        if (push.lengthSqr() > 0.001) {
+                            push = push.normalize().scale(0.9);
+                            counterTarget.setDeltaMovement(push.x, 0.4, push.z);
+                        }
+                    }
+                    counterTarget = null;
+                }
+                return;
+            }
+            // Summons (capped so the arena cannot flood).
+            if (--summonCooldown <= 0) {
+                summonCooldown = phase == 3 ? 400 : 500;
+                if (allyCount(48) < 12)
+                    summon(sl, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 2);
+            }
+            // Wither nova from phase 2, telegraphed for 1s.
+            if (phase >= 2) {
+                if (novaTelegraph > 0) {
+                    sl.sendParticles(ParticleTypes.SOUL_FIRE_FLAME,
+                            getX(), getY() + 0.3, getZ(), 6, 3.0, 0.2, 3.0, 0.02);
+                    if (--novaTelegraph == 0) witherNova(sl);
+                } else if (--novaCooldown <= 0) {
+                    novaCooldown = 280;
+                    novaTelegraph = 20;
+                    playSound(SoundEvents.WITHER_AMBIENT, 1.2f, 0.6f);
+                }
+            }
+            // Movement / melee (manual, like the skeleton rider).
+            if (attackCooldown > 0) attackCooldown--;
+            LivingEntity t = getTarget();
+            if (t == null || !t.isAlive()) return;
+            getLookControl().setLookAt(t, 30f, 30f);
+            double dist = distanceTo(t);
+            boolean mounted = isPassenger();
+            if (mounted) {
+                if (dist > 2.8 && getVehicle() instanceof Mob mount) {
+                    Vec3 to = t.position().subtract(mount.position());
+                    double horiz = Math.sqrt(to.x * to.x + to.z * to.z);
+                    if (horiz > 0.05) {
+                        double step = Math.min(dist > 8 ? 0.36 : 0.28, horiz);
+                        Vec3 delta = new Vec3(to.x / horiz * step, 0, to.z / horiz * step);
+                        float yaw = (float) (Math.atan2(-delta.x, delta.z) * 180.0 / Math.PI);
+                        mount.setYRot(yaw); mount.yBodyRot = yaw; mount.yHeadRot = yaw;
+                        setYRot(yaw);
+                        mount.move(net.minecraft.world.entity.MoverType.SELF, delta);
+                        mount.setDeltaMovement(delta.x, mount.getDeltaMovement().y, delta.z);
+                    }
+                }
+            } else if (dist > 2.6 && --repathCooldown <= 0) {
+                repathCooldown = 10;
+                getNavigation().moveTo(t, phase == 3 ? 1.5 : 1.25);
+            }
+            double reach = mounted ? 3.6 : 3.0;
+            if (dist < reach && attackCooldown <= 0) {
+                swing(InteractionHand.MAIN_HAND);
+                doHurtTarget(t); // vanilla wither-skeleton hit applies wither
+                attackCooldown = phase == 3 ? 16 : 20;
+            }
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(DamageSource source, int looting, boolean recentlyHit) {
+            super.dropCustomDeathLoot(source, looting, recentlyHit);
+            spawnAtLocation(new ItemStack(VillagerSoldiers.UNDEAD_CORE.get(), 3));
+            spawnAtLocation(new ItemStack(VillagerSoldiers.XP_CRYSTAL.get(), 2));
+            spawnAtLocation(Items.NETHERITE_SCRAP);
+        }
+
+        @Override
+        public void die(DamageSource cause) {
+            bossBar.removeAllPlayers();
+            super.die(cause);
+        }
+
+        @Override
+        public void addAdditionalSaveData(CompoundTag tag) {
+            super.addAdditionalSaveData(tag);
+            tag.putBoolean("VSHorseSpawned", horseSpawned);
+            tag.putBoolean("VSPriestSummoned", priestSummoned);
+            tag.putInt("VSPhase", phase);
+        }
+
+        @Override
+        public void readAdditionalSaveData(CompoundTag tag) {
+            super.readAdditionalSaveData(tag);
+            horseSpawned = tag.getBoolean("VSHorseSpawned");
+            priestSummoned = tag.getBoolean("VSPriestSummoned");
+            phase = Math.max(1, tag.getInt("VSPhase"));
         }
     }
 }

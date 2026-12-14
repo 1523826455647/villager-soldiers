@@ -99,6 +99,15 @@ public class VillagerSoldiers {
             ENTITIES.register("spider_scout", () -> EntityType.Builder
                     .<UndeadLegion.SpiderScout>of(UndeadLegion.SpiderScout::new, MobCategory.MONSTER)
                     .sized(1.4f, 0.9f).clientTrackingRange(10).build("spider_scout"));
+    // Undead Legion phase 3 (v2.4): zombie elite + lich king boss
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieElite>> ZOMBIE_ELITE =
+            ENTITIES.register("zombie_elite", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieElite>of(UndeadLegion.ZombieElite::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.95f).clientTrackingRange(10).build("zombie_elite"));
+    public static final RegistryObject<EntityType<UndeadLegion.LichKing>> LICH_KING =
+            ENTITIES.register("lich_king", () -> EntityType.Builder
+                    .<UndeadLegion.LichKing>of(UndeadLegion.LichKing::new, MobCategory.MONSTER)
+                    .sized(0.84f, 2.79f).clientTrackingRange(10).build("lich_king"));
 
     public static final RegistryObject<Block> SUPPLY_CRATE = BLOCKS.register("supply_crate",
             () -> new SupplyCrateBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(2.0f).sound(SoundType.WOOD)));
@@ -149,6 +158,10 @@ public class VillagerSoldiers {
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(SKELETON_RIDER, 0xC8C8C8, 0x2A2A32, new Item.Properties()));
     public static final RegistryObject<Item> SPIDER_SCOUT_EGG = ITEMS.register("spider_scout_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(SPIDER_SCOUT, 0x2A1A3A, 0xC0392B, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_ELITE_EGG = ITEMS.register("zombie_elite_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_ELITE, 0x2E4A2E, 0x4AEDD9, new Item.Properties()));
+    public static final RegistryObject<Item> LICH_KING_EGG = ITEMS.register("lich_king_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(LICH_KING, 0x1A1A22, 0xD4AF37, new Item.Properties()));
     public static final RegistryObject<Item> UNDEAD_CORE = ITEMS.register("undead_core",
             () -> new Item(new Item.Properties().rarity(net.minecraft.world.item.Rarity.RARE)));
     public static final RegistryObject<Item> XP_CRYSTAL = ITEMS.register("xp_crystal",
@@ -165,6 +178,7 @@ public class VillagerSoldiers {
                 out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
                 out.accept(WITCH_PRIEST_EGG.get()); out.accept(CREEPER_BOMBER_EGG.get());
                 out.accept(SKELETON_RIDER_EGG.get()); out.accept(SPIDER_SCOUT_EGG.get());
+                out.accept(ZOMBIE_ELITE_EGG.get()); out.accept(LICH_KING_EGG.get());
                 out.accept(UNDEAD_CORE.get());
                 out.accept(XP_CRYSTAL.get()); out.accept(WAR_BANNER.get());
             }).build());
@@ -201,6 +215,8 @@ public class VillagerSoldiers {
         event.put(CREEPER_BOMBER.get(), UndeadLegion.CreeperBomber.createAttributes().build());
         event.put(SKELETON_RIDER.get(), UndeadLegion.SkeletonRider.createAttributes().build());
         event.put(SPIDER_SCOUT.get(), UndeadLegion.SpiderScout.createAttributes().build());
+        event.put(ZOMBIE_ELITE.get(), UndeadLegion.ZombieElite.createAttributes().build());
+        event.put(LICH_KING.get(), UndeadLegion.LichKing.createAttributes().build());
     }
 
     private void onInteract(PlayerInteractEvent.EntityInteract event) {
@@ -309,6 +325,8 @@ public class VillagerSoldiers {
             else if (victim instanceof UndeadLegion.CreeperBomber) xp = 25;
             else if (victim instanceof UndeadLegion.SkeletonRider) xp = 25;
             else if (victim instanceof UndeadLegion.SpiderScout) xp = 15;
+            else if (victim instanceof UndeadLegion.LichKing) xp = 150;
+            else if (victim instanceof UndeadLegion.ZombieElite) xp = 40;
             else if (victim instanceof Zombie) xp = 10;
             else if (victim instanceof AbstractSkeleton) xp = 15;
             else if (victim instanceof Creeper) xp = 20;
