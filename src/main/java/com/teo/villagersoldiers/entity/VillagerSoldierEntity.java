@@ -43,6 +43,7 @@ import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Evoker;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Inventory;
@@ -93,6 +94,24 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     private int supplyCooldown = 0;
     private int depositCooldown = 0;
     private boolean retreating = false;
+    private int retreatTicks = 0;
+    private int retreatCooldownTicks = 0;
+    // Pursuit / mop-up memory (v1.0.8): after engaging, remember the last
+    // enemy position and keep hunting leftovers for a while so scattered
+    // survivors outside the normal 24-block scan don't cause a stalemate.
+    private static final int PURSUIT_TICKS = 1200;      // 60s mop-up window, refreshed while engaged
+    private static final double PURSUIT_RADIUS = 64.0;  // max distance from guard post while pursuing
+    private int pursuitTicks = 0;
+    private Vec3 lastEnemyPos = null;
+    // Stale-target handling: a target that takes no damage for 10s while far
+    // away is unreachable (e.g. a vex that flew off); drop and ignore it for
+    // 30s so the mop-up scan can pick the next leftover instead of the whole
+    // squad locking onto one unreachable enemy forever.
+    private UUID trackedTargetUUID = null;
+    private float trackedTargetHealth = 0;
+    private int targetStaleTicks = 0;
+    private UUID ignoredTargetUUID = null;
+    private int ignoreTicks = 0;
 
     public VillagerSoldierEntity(EntityType<? extends VillagerSoldierEntity> type, Level level, SoldierClass cls) {
         super(type, level);
@@ -116,6 +135,8 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     public void setMode(int mode) {
         entityData.set(DATA_MODE, mode);
         if (mode == MODE_GUARD || mode == MODE_PATROL) guardPos = blockPosition();
+        pursuitTicks = 0;
+        lastEnemyPos = null;
         getNavigation().stop();
     }
 
@@ -299,6 +320,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         } else {
             goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.15, true));
         }
+        goalSelector.addGoal(4, new PursuitGoal());
         goalSelector.addGoal(4, new SupplyGoal());
         goalSelector.addGoal(4, new DepositLootGoal());
         goalSelector.addGoal(5, new GuardPatrolGoal());
@@ -359,26 +381,104 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (supplyCooldown > 0) supplyCooldown--;
         if (depositCooldown > 0) depositCooldown--;
         if (retreating && getHealth() / getMaxHealth() >= 0.5f) retreating = false;
+        if (retreatCooldownTicks > 0) retreatCooldownTicks--;
+        // retreat timeout (v1.0.8): if no healer/crate/food actually restores
+        // health within 30s, give up retreating and fight instead of sitting
+        // at the guard post forever while the battle stalemates around them
+        if (retreating) {
+            if (++retreatTicks > 600) {
+                retreating = false;
+                retreatTicks = 0;
+                retreatCooldownTicks = 600;
+            }
+        } else retreatTicks = 0;
         if (tickCount % 10 == 0) pickupNearbyLoot();
         int pose = 0;
         if (isUsingItem() && getUsedItemHand() == InteractionHand.OFF_HAND) pose |= POSE_BLOCKING;
         if (aimingTicks > 0) pose |= POSE_AIMING;
         if (castingTicks > 0) pose |= POSE_CASTING;
         if (pose != entityData.get(DATA_POSE)) entityData.set(DATA_POSE, pose);
+        // pursuit memory: refresh while engaged, count down after disengaging
+        LivingEntity curTarget = getTarget();
+        if (curTarget != null && curTarget.isAlive() && curTarget instanceof Enemy
+                && soldierClass != SoldierClass.HEALER) {
+            pursuitTicks = PURSUIT_TICKS;
+            lastEnemyPos = curTarget.position();
+        } else if (pursuitTicks > 0) {
+            pursuitTicks--;
+            if (pursuitTicks == 0) lastEnemyPos = null;
+        }
+        boolean pursuing = pursuitTicks > 0 && !retreating && soldierClass != SoldierClass.HEALER
+                && (getMode() == MODE_GUARD || getMode() == MODE_PATROL);
+        if (ignoreTicks > 0) ignoreTicks--;
+        // stale-target drop: no damage dealt to a far target for 10s = unreachable
+        if (curTarget != null && curTarget.isAlive() && curTarget instanceof Enemy
+                && soldierClass != SoldierClass.HEALER) {
+            if (!curTarget.getUUID().equals(trackedTargetUUID)) {
+                trackedTargetUUID = curTarget.getUUID();
+                trackedTargetHealth = curTarget.getHealth();
+                targetStaleTicks = 0;
+            } else if (curTarget.getHealth() < trackedTargetHealth - 0.01f) {
+                trackedTargetHealth = curTarget.getHealth();
+                targetStaleTicks = 0;
+            } else {
+                if (curTarget.getHealth() > trackedTargetHealth) trackedTargetHealth = curTarget.getHealth();
+                targetStaleTicks++;
+            }
+            boolean ignored = ignoreTicks > 0 && curTarget.getUUID().equals(ignoredTargetUUID);
+            if (!retreating && ((targetStaleTicks > 200 && distanceTo(curTarget) > 12)
+                    || (ignored && tickCount - getLastHurtByMobTimestamp() > 100))) {
+                ignoredTargetUUID = curTarget.getUUID();
+                ignoreTicks = 600;
+                setTarget(null);
+                trackedTargetUUID = null;
+                targetStaleTicks = 0;
+            }
+        } else {
+            trackedTargetUUID = null;
+            targetStaleTicks = 0;
+        }
+        // while mopping up, switch from a far target to a much closer leftover
+        if (pursuing && getTarget() != null && tickCount % 20 == 0 && distanceTo(getTarget()) > 32) {
+            Vec3 guardCenter = Vec3.atCenterOf(getGuardPos());
+            LivingEntity current = getTarget();
+            List<Mob> foes = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(PURSUIT_RADIUS),
+                    e -> e instanceof Enemy && e.isAlive() && e != current && !(e instanceof VillagerSoldierEntity)
+                            && !(ignoreTicks > 0 && e.getUUID().equals(ignoredTargetUUID))
+                            && e.position().distanceToSqr(guardCenter) <= PURSUIT_RADIUS * PURSUIT_RADIUS);
+            // evokers first: left alone they summon vexes forever and pin the squad
+            foes.sort((a, b) -> {
+                int pa = a instanceof Evoker ? 0 : 1, pb = b instanceof Evoker ? 0 : 1;
+                return pa != pb ? Integer.compare(pa, pb) : Double.compare(distanceToSqr(a), distanceToSqr(b));
+            });
+            if (!foes.isEmpty() && distanceTo(foes.get(0)) < distanceTo(current) * 0.5) setTarget(foes.get(0));
+        }
         // reliable target acquisition (mounted riders can fail vanilla sight checks)
-        if (!retreating && soldierClass != SoldierClass.HEALER && getTarget() == null && tickCount % 20 == 0) {
-            List<Mob> foes = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(24),
-                    e -> e instanceof Enemy && e.isAlive() && !(e instanceof VillagerSoldierEntity));
-            foes.sort((a, b) -> Double.compare(distanceToSqr(a), distanceToSqr(b)));
+        if (!retreating && soldierClass != SoldierClass.HEALER && getTarget() == null && tickCount % 10 == 0) {
+            // normal scan 24; while mopping up after a fight, scan wider (64)
+            // but only for enemies still within PURSUIT_RADIUS of the guard post
+            double scan = pursuing ? PURSUIT_RADIUS : 24;
+            Vec3 guardCenter = Vec3.atCenterOf(getGuardPos());
+            List<Mob> foes = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(scan),
+                    e -> e instanceof Enemy && e.isAlive() && !(e instanceof VillagerSoldierEntity)
+                            && !(ignoreTicks > 0 && e.getUUID().equals(ignoredTargetUUID))
+                            && (!pursuing || e.position().distanceToSqr(guardCenter) <= PURSUIT_RADIUS * PURSUIT_RADIUS));
+            // evokers first: left alone they summon vexes forever and pin the squad
+            foes.sort((a, b) -> {
+                int pa = a instanceof Evoker ? 0 : 1, pb = b instanceof Evoker ? 0 : 1;
+                return pa != pb ? Integer.compare(pa, pb) : Double.compare(distanceToSqr(a), distanceToSqr(b));
+            });
             if (!foes.isEmpty()) setTarget(foes.get(0));
         }
         // alarm: an engaged soldier calls guard/patrol allies within 48 blocks to the same target
         LivingEntity engaged = getTarget();
         if (!retreating && engaged != null && engaged.isAlive() && engaged instanceof Enemy && alarmCooldown <= 0) broadcastAlarm(engaged);
-        // leash: drop target too far from guard post (alarm responders may travel beyond their post)
+        // leash: drop target too far from guard post (alarm responders may travel
+        // beyond their post; while mopping up the leash extends to 64 blocks)
         LivingEntity t = getTarget();
         boolean alarmExempt = t != null && alarmLeashTicks > 0 && t.getUUID().equals(alarmTargetUUID);
-        if (t != null && !alarmExempt && (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && t.distanceToSqr(Vec3.atCenterOf(getGuardPos())) > 48 * 48) setTarget(null);
+        double leash = pursuing ? PURSUIT_RADIUS : 48;
+        if (t != null && !alarmExempt && (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && t.distanceToSqr(Vec3.atCenterOf(getGuardPos())) > leash * leash) setTarget(null);
         if (t != null && (t instanceof Player || t instanceof Villager || t instanceof VillagerSoldierEntity)) setTarget(null);
         // cavalry remount / new horse
         if (soldierClass == SoldierClass.CAVALRY && !isPassenger()) {
@@ -457,6 +557,11 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     public boolean hurt(DamageSource source, float amount) {
         boolean wasBlocking = isBlocking();
         boolean result = super.hurt(source, amount);
+        if (result && !level().isClientSide && soldierClass != SoldierClass.HEALER
+                && source.getEntity() instanceof Enemy && source.getEntity() instanceof LivingEntity attacker) {
+            pursuitTicks = PURSUIT_TICKS;
+            lastEnemyPos = attacker.position();
+        }
         if (wasBlocking && !level().isClientSide) {
             ItemStack shield = getOffhandItem();
             if (shield.is(Items.SHIELD)) {
@@ -507,6 +612,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     }
 
     private void receiveAlarm(LivingEntity enemy) {
+        if (ignoreTicks > 0 && enemy.getUUID().equals(ignoredTargetUUID)) return; // unreachable for me
         setTarget(enemy);
         alarmTargetUUID = enemy.getUUID();
         alarmLeashTicks = 600; // 30s to reach and fight beyond the guard post leash
@@ -718,6 +824,14 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             getLookControl().setLookAt(t, 30f, 30f);
             if (dist < 8) {
                 Vec3 away = position().subtract(t.position()).normalize().scale(8).add(position());
+                // leash kiting to the guard post (like healer flee): an archer
+                // backing away forever drags enemies out of the mop-up radius
+                // and strands both sides in a stalemate (v1.0.8)
+                if (getMode() == MODE_GUARD || getMode() == MODE_PATROL) {
+                    Vec3 guard = Vec3.atCenterOf(getGuardPos());
+                    if (away.distanceTo(guard) > 32)
+                        away = guard.add(away.subtract(guard).normalize().scale(32));
+                }
                 getNavigation().moveTo(away.x, away.y, away.z, 1.2);
             } else if (dist > 22) {
                 getNavigation().moveTo(t, 1.1);
@@ -938,11 +1052,12 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         @Override public boolean canUse() {
             float ratio = getHealth() / getMaxHealth();
             if (ratio >= 0.5f) { retreating = false; return false; }
+            if (retreatCooldownTicks > 0) return false;
             if (hasAnyFood()) return false;
             return ratio < 0.25f || retreating;
         }
         @Override public boolean canContinueToUse() {
-            return getHealth() / getMaxHealth() < 0.5f && !hasAnyFood();
+            return retreating && getHealth() / getMaxHealth() < 0.5f && !hasAnyFood();
         }
         @Override public void start() { retreating = true; setTarget(null); repath = 0; }
         @Override public void stop() { navMob().getNavigation().stop(); }
@@ -1177,6 +1292,49 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             } else if (--repath <= 0) {
                 repath = 20;
                 getNavigation().moveTo(cratePos.getX() + 0.5, cratePos.getY(), cratePos.getZ() + 0.5, 1.1);
+            }
+        }
+    }
+
+    /**
+     * Mop-up pursuit (v1.0.8): after a fight, if the last enemy was lost
+     * (scattered/wandered out of scan range) and no target is currently
+     * acquired, move to the last known enemy position and re-scan there.
+     * The wide scan in tick() usually re-acquires leftovers first; this
+     * covers enemies beyond scan range of the soldier's current spot.
+     * Arriving and finding nothing ends the pursuit early so the soldier
+     * returns to its guard post instead of waiting out the full window.
+     * Never runs while retreating, eating, or outside guard/patrol modes,
+     * and the destination is clamped to PURSUIT_RADIUS of the guard post.
+     */
+    class PursuitGoal extends Goal {
+        private int repath = 0;
+        PursuitGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+        @Override public boolean canUse() {
+            if (retreating || eatingTicks > 0 || soldierClass == SoldierClass.HEALER) return false;
+            if (getMode() != MODE_GUARD && getMode() != MODE_PATROL) return false;
+            if (getTarget() != null || pursuitTicks <= 0 || lastEnemyPos == null) return false;
+            return position().distanceTo(lastEnemyPos) > 6.0;
+        }
+        @Override public boolean canContinueToUse() { return canUse(); }
+        @Override public void stop() { navMob().getNavigation().stop(); }
+        @Override public void tick() {
+            if (lastEnemyPos == null) return;
+            Vec3 guard = Vec3.atCenterOf(getGuardPos());
+            Vec3 dest = lastEnemyPos;
+            if (dest.distanceTo(guard) > PURSUIT_RADIUS)
+                dest = guard.add(dest.subtract(guard).normalize().scale(PURSUIT_RADIUS));
+            if (position().distanceTo(dest) <= 4.0) {
+                // reached last known spot; tick() scan found no leftover
+                pursuitTicks = 0;
+                lastEnemyPos = null;
+                navMob().getNavigation().stop();
+                return;
+            }
+            if (isPassenger()) steerMountToward(dest, 0.3);
+            else if (--repath <= 0) {
+                repath = 15;
+                getNavigation().moveTo(dest.x, dest.y, dest.z, 1.15);
             }
         }
     }
