@@ -11,7 +11,7 @@ Minecraft **Forge 1.20.1** 模组：把村民招募成士兵，驻守村庄、�
 - **Forge 1.20.1 版**（仓库根目录）：Java 17，jar 放进 `.minecraft/mods/`。
 - **Fabric 1.21.1 版**（[`fabric/`](fabric/) 子目录）：Java 21，需 fabric-api，可与 Numen 等 Fabric 模组共存；构建与安装见 [`fabric/README.md`](fabric/README.md)。
 
-注：贴图 PNG 与 gradle-wrapper.jar 为二进制文件，未随源码推送，需另行补传。
+注：双版本贴图 PNG 与 gradle-wrapper.jar 已一并上传，仓库可直接构建。
 
 ## 兵种
 
