@@ -448,6 +448,8 @@ public final class UndeadLegion {
             if (state.is(VillagerSoldiers.SUPPLY_CRATE.get()) || state.is(VillagerSoldiers.BARRACKS.get()))
                 return false;
             if (state.is(VillagerSoldiers.ARROW_TOWER.get())) return true; // defensive work
+            if (state.getBlock() instanceof com.teo.villagersoldiers.block.ChevalDeFriseBlock)
+                return true; // cheval de frise (v2.6): defensive work, may be blown up
             return state.getBlock() instanceof DoorBlock
                     || state.getBlock() instanceof FenceBlock
                     || state.getBlock() instanceof FenceGateBlock

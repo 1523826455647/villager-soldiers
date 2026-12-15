@@ -12,8 +12,12 @@ import com.teo.villagersoldiers.block.ArrowTowerBlock;
 import com.teo.villagersoldiers.block.ArrowTowerBlockEntity;
 import com.teo.villagersoldiers.block.BarracksBlock;
 import com.teo.villagersoldiers.block.BarracksBlockEntity;
+import com.teo.villagersoldiers.block.ChevalDeFriseBlock;
+import com.teo.villagersoldiers.block.ChevalDeFriseBlockEntity;
 import com.teo.villagersoldiers.block.SupplyCrateBlock;
+import com.teo.villagersoldiers.entity.ChevalBashGoal;
 import com.teo.villagersoldiers.village.VillageLifeHandler;
+import com.teo.villagersoldiers.world.WildMonsterSpawner;
 import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -137,6 +141,22 @@ public class VillagerSoldiers {
             () -> new BlockItem(ARROW_TOWER.get(), new Item.Properties()));
     public static final RegistryObject<BlockEntityType<ArrowTowerBlockEntity>> ARROW_TOWER_BE = BLOCK_ENTITIES.register("arrow_tower",
             () -> BlockEntityType.Builder.of(ArrowTowerBlockEntity::new, ARROW_TOWER.get()).build(null));
+    // Cheval de frise (v2.6): wooden 50 HP, iron triple (150 HP)
+    public static final RegistryObject<Block> CHEVAL = BLOCKS.register("cheval_de_frise",
+            () -> new ChevalDeFriseBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD)
+                    .strength(2.0f).sound(SoundType.WOOD).noOcclusion(), 50, false));
+    public static final RegistryObject<Item> CHEVAL_ITEM = ITEMS.register("cheval_de_frise",
+            () -> new BlockItem(CHEVAL.get(), new Item.Properties()));
+    public static final RegistryObject<Block> IRON_CHEVAL = BLOCKS.register("iron_cheval_de_frise",
+            () -> new ChevalDeFriseBlock(BlockBehaviour.Properties.of().mapColor(MapColor.METAL)
+                    .strength(3.5f).sound(SoundType.METAL).noOcclusion(), 150, true));
+    public static final RegistryObject<Item> IRON_CHEVAL_ITEM = ITEMS.register("iron_cheval_de_frise",
+            () -> new BlockItem(IRON_CHEVAL.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<ChevalDeFriseBlockEntity>> CHEVAL_BE =
+            BLOCK_ENTITIES.register("cheval_de_frise",
+                    () -> BlockEntityType.Builder.of(ChevalDeFriseBlockEntity::new,
+                            CHEVAL.get(), IRON_CHEVAL.get()).build(null));
+
     public static final RegistryObject<MenuType<com.teo.villagersoldiers.menu.ArrowTowerMenu>> ARROW_TOWER_MENU =
             MENUS.register("arrow_tower_menu", () -> IForgeMenuType.create(com.teo.villagersoldiers.menu.ArrowTowerMenu::new));
 
@@ -185,7 +205,7 @@ public class VillagerSoldiers {
             .icon(() -> new ItemStack(SOLDIER_EGG.get()))
             .displayItems((params, out) -> {
                 out.accept(SOLDIER_EGG.get()); out.accept(ARCHER_EGG.get());
-                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get());
+                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get());
                 out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
                 out.accept(WITCH_PRIEST_EGG.get()); out.accept(CREEPER_BOMBER_EGG.get());
                 out.accept(SKELETON_RIDER_EGG.get()); out.accept(SPIDER_SCOUT_EGG.get());
@@ -212,6 +232,7 @@ public class VillagerSoldiers {
                 com.teo.villagersoldiers.village.GarrisonHandler::onServerTick);
         MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onServerTick);
         MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onLivingHurt);
+        MinecraftForge.EVENT_BUS.addListener(WildMonsterSpawner::onServerTick);
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e) -> {
             InvasionManager.registerCommands(e.getDispatcher());
         });
@@ -332,11 +353,27 @@ public class VillagerSoldiers {
         if (event.getLevel().isClientSide()) return;
         RoutResolution.onJoin(event.getEntity());
         com.teo.villagersoldiers.village.GarrisonHandler.onJoin(event.getEntity());
-        PillagerFaction.onJoin(event.getEntity());
+        if (PillagerFaction.onJoin(event.getEntity(), event.loadedFromDisk())) {
+            event.setCanceled(true); // vex over per-evoker cap / summon cooldown
+            return;
+        }
         if (event.getEntity() instanceof net.minecraft.world.entity.monster.Monster monster) {
             boolean already = monster.targetSelector.getAvailableGoals().stream()
                     .anyMatch(g -> g.getGoal() instanceof SoldierTargetGoal);
             if (!already) monster.targetSelector.addGoal(3, new SoldierTargetGoal(monster));
+            // Cheval bashing (v2.6): ground monsters stop and smash a cheval
+            // de frise blocking their path. Excluded: the bomber (it blows
+            // defensive works up instead), flyers, wall-climbers, teleporters
+            // and the mounted skeleton rider (chevals counter cavalry).
+            boolean canBash = !(monster instanceof UndeadLegion.CreeperBomber)
+                    && !(monster instanceof UndeadLegion.SkeletonRider)
+                    && !(monster instanceof net.minecraft.world.entity.monster.Vex)
+                    && !(monster instanceof net.minecraft.world.entity.monster.Blaze)
+                    && !(monster instanceof net.minecraft.world.entity.monster.Spider)
+                    && !(monster instanceof net.minecraft.world.entity.monster.EnderMan);
+            boolean hasBash = monster.goalSelector.getAvailableGoals().stream()
+                    .anyMatch(g -> g.getGoal() instanceof ChevalBashGoal);
+            if (canBash && !hasBash) monster.goalSelector.addGoal(1, new ChevalBashGoal(monster));
         }
     }
 
@@ -396,11 +433,12 @@ public class VillagerSoldiers {
     }
 
     /**
-     * Player aggression (v2.5.1): damaging a villager or a soldier (not
-     * just killing) turns every soldier within 48 blocks hostile to that
-     * player for 60s, refreshed by each further hit. Anti gear-farming:
-     * killing a soldier for his kit means fighting the whole squad, and
-     * the equipment drop is unchanged. Broadcast once per trigger.
+     * Player aggression (v2.5.1, revised v2.6): damaging a villager or a
+     * soldier (not just killing) turns every soldier within 48 blocks
+     * hostile to that player until the player dies - no timer fade.
+     * Creative/spectator players are ignored. Anti gear-farming: killing
+     * a soldier for his kit means fighting the whole squad to the death,
+     * and the equipment drop is unchanged. Broadcast once per trigger.
      */
     private void onPlayerAggression(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
         if (event.getAmount() <= 0) return;
@@ -408,6 +446,7 @@ public class VillagerSoldiers {
         if (victim.level().isClientSide()) return;
         if (!(victim instanceof Villager) && !(victim instanceof VillagerSoldierEntity)) return;
         if (!(event.getSource().getEntity() instanceof Player attacker)) return;
+        if (attacker.isCreative() || attacker.isSpectator()) return; // ignored
         var soldiers = victim.level().getEntitiesOfClass(VillagerSoldierEntity.class,
                 victim.getBoundingBox().inflate(48),
                 net.minecraft.world.entity.LivingEntity::isAlive);
@@ -448,4 +487,5 @@ public class VillagerSoldiers {
             }
         }
     }
+
 }

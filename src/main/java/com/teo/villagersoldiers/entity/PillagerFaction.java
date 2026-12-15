@@ -26,6 +26,7 @@ import net.minecraft.world.entity.monster.AbstractIllager;
 import net.minecraft.world.entity.monster.Evoker;
 import net.minecraft.world.entity.monster.Pillager;
 import net.minecraft.world.entity.monster.Ravager;
+import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.monster.Vindicator;
 import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.item.ItemStack;
@@ -58,6 +59,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * - Vindicator: Sharpness II iron axe, chainmail chestplate + iron helmet
  *   (axe breaks shields, the faction's line-breaker).
  * - Evoker: offhand totem of undying, revives once at half health.
+ *   Vex summoning is capped (v2.5.2): at most 4 living vexes per evoker
+ *   (vanilla stops at 8 nearby), 10s between summon batches, and the
+ *   totem revive restarts that cooldown — two evokers plus a revive used
+ *   to stack 9+ vexes and shred the backline.
  * - Ravager: carries a pillager crossbow rider, charge attack with knockback.
  * - Witch: aims splash potions at the densest soldier cluster, throws
  *   healing potions at wounded vindicators.
@@ -76,8 +81,14 @@ public final class PillagerFaction {
 
     // ---------------- join hook / refit ----------------
 
-    /** Called from EntityJoinLevelEvent (server side only). */
-    public static void onJoin(net.minecraft.world.entity.Entity entity) {
+    /**
+     * Called from EntityJoinLevelEvent (server side only).
+     * Returns true if the join must be cancelled (vex over the cap/cooldown).
+     */
+    public static boolean onJoin(net.minecraft.world.entity.Entity entity, boolean loadedFromDisk) {
+        if (entity instanceof Vex vex) {
+            return !loadedFromDisk && vexOverLimit(vex);
+        }
         if (entity instanceof Witch witch && !(witch instanceof UndeadLegion.WitchPriest)) {
             WITCHES.add(witch);
         }
@@ -87,11 +98,11 @@ public final class PillagerFaction {
                 ravager.getPersistentData().putBoolean(REFIT_TAG, true);
                 synchronized (PENDING_RIDERS) { PENDING_RIDERS.add(ravager); }
             }
-            return;
+            return false;
         }
-        if (!(entity instanceof Mob mob)) return;
-        if (mob instanceof PillagerCaptain) return; // equips itself
-        if (mob.getPersistentData().getBoolean(REFIT_TAG)) return;
+        if (!(entity instanceof Mob mob)) return false;
+        if (mob instanceof PillagerCaptain) return false; // equips itself
+        if (mob.getPersistentData().getBoolean(REFIT_TAG)) return false;
         if (mob instanceof Pillager pillager) {
             mob.getPersistentData().putBoolean(REFIT_TAG, true);
             ItemStack crossbow = UndeadLegion.worn(Items.CROSSBOW, 0.1);
@@ -113,6 +124,42 @@ public final class PillagerFaction {
             evoker.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
             noDrop(evoker);
         }
+        return false;
+    }
+
+    // ---------------- vex summon cap (v2.5.2) ----------------
+
+    private static final int VEX_CAP_PER_EVOKER = 4;      // vanilla: stops at 8 nearby
+    private static final long VEX_SUMMON_COOLDOWN = 200;  // 10 seconds between batches
+    private static final String VEX_SUMMON_TICK = "VSVexSummonTick";
+
+    /**
+     * Intercept each freshly summoned vex at join time. Vanilla summons 3
+     * per cast; vexes of one cast join on the same tick, so the cooldown
+     * only blocks a new batch, and the cap counts this evoker's living
+     * vexes anywhere in the level. Command-summoned vexes (no evoker
+     * owner) and chunk-reloaded vexes are untouched.
+     */
+    private static boolean vexOverLimit(Vex vex) {
+        if (!(vex.getOwner() instanceof Evoker evoker)) return false;
+        if (!(vex.level() instanceof ServerLevel sl)) return false;
+        long now = sl.getGameTime();
+        CompoundTag data = evoker.getPersistentData();
+        if (data.contains(VEX_SUMMON_TICK)) {
+            long last = data.getLong(VEX_SUMMON_TICK);
+            if (now != last && now - last < VEX_SUMMON_COOLDOWN) return true;
+            if (now != last) data.putLong(VEX_SUMMON_TICK, now);
+        } else {
+            data.putLong(VEX_SUMMON_TICK, now);
+        }
+        int alive = 0;
+        for (net.minecraft.world.entity.Entity e : sl.getAllEntities()) {
+            if (e instanceof Vex other && other != vex && other.isAlive()
+                    && other.getOwner() == evoker) {
+                if (++alive >= VEX_CAP_PER_EVOKER) return true;
+            }
+        }
+        return false;
     }
 
     private static void noDrop(Mob mob) {
@@ -129,6 +176,8 @@ public final class PillagerFaction {
         if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) return;
         if (event.getAmount() < evoker.getHealth()) return;
         event.setCanceled(true);
+        // Revive restarts the vex summon cooldown: no instant re-summon.
+        evoker.getPersistentData().putLong(VEX_SUMMON_TICK, evoker.level().getGameTime());
         evoker.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
         evoker.setHealth(evoker.getMaxHealth() * 0.5f);
         evoker.removeAllEffects();

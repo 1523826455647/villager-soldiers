@@ -1,0 +1,1 @@
+{"type": "minecraft:crafting_shaped", "pattern": ["S S", " L ", "S S"], "key": {"S": {"item": "minecraft:stick"}, "L": {"tag": "minecraft:logs"}}, "result": {"item": "villagersoldiers:cheval_de_frise", "count": 2}}

@@ -109,6 +109,10 @@ public final class InvasionManager {
                 InvasionData::load, InvasionData::new, "villagersoldiers_invasion");
     }
 
+    public static boolean isActive(ServerLevel level) {
+        return data(level).active;
+    }
+
     private static void broadcast(MinecraftServer server, Component msg) {
         server.getPlayerList().broadcastSystemMessage(msg, false);
     }

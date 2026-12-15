@@ -122,23 +122,24 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     private int counterCooldown = 0;
     private int sweepCooldownTicks = 0; // v2.4.1: per-swordsman sweep cooldown (100 ticks = 5s)
     private int ignoreTicks = 0;
-    // Player aggression (v2.5.1): a player who damages a villager or a
-    // soldier is attacked by nearby soldiers for 60s (refreshed per hit),
-    // so farming soldiers for their gear means fighting the whole squad.
-    public static final int HOSTILE_PLAYER_TICKS = 1200; // 60s
+    // Player aggression (v2.5.1, revised v2.6): a player who damages a
+    // villager or a soldier is besieged by nearby soldiers until that
+    // player dies - no timer fade. Creative/spectator players are
+    // ignored entirely. Farming soldiers for their gear means fighting
+    // the whole squad to the death.
     private UUID hostilePlayerUUID = null;
-    private int hostilePlayerTicks = 0;
 
     /** Turn hostile to this player (combat classes attack; healers flee). */
     public void setHostileToPlayer(Player player) {
+        if (player.isCreative() || player.isSpectator()) return;
         hostilePlayerUUID = player.getUUID();
-        hostilePlayerTicks = HOSTILE_PLAYER_TICKS;
         retreating = false;
         if (!isNonCombat()) setTarget(player);
     }
 
     public boolean isHostileTo(Player player) {
-        return hostilePlayerTicks > 0 && player.getUUID().equals(hostilePlayerUUID);
+        return hostilePlayerUUID != null && player.getUUID().equals(hostilePlayerUUID)
+                && !player.isCreative() && !player.isSpectator();
     }
 
     public VillagerSoldierEntity(EntityType<? extends VillagerSoldierEntity> type, Level level, SoldierClass cls) {
@@ -652,25 +653,19 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         // alarm: an engaged soldier calls guard/patrol allies within 48 blocks to the same target
         LivingEntity engaged = getTarget();
         if (!retreating && engaged != null && engaged.isAlive() && engaged instanceof Enemy && alarmCooldown <= 0) broadcastAlarm(engaged);
-        // player aggression: keep the hostile player targeted until the
-        // 60s timer fades; then stand down and return to guard duty
-        if (hostilePlayerTicks > 0) {
-            hostilePlayerTicks--;
-            if (!isNonCombat() && level() instanceof ServerLevel sl) {
-                Player hp = hostilePlayerUUID != null
-                        ? sl.getPlayerByUUID(hostilePlayerUUID) : null;
-                if (hp == null || !hp.isAlive()) {
-                    hostilePlayerTicks = 0;
-                    hostilePlayerUUID = null;
-                    if (getTarget() instanceof Player) setTarget(null);
-                } else if (getTarget() != hp && tickCount % 10 == 0) {
-                    setTarget(hp); // reacquire after eating/retreat interruptions
-                }
-            }
-            if (hostilePlayerTicks == 0) {
-                if (getTarget() instanceof Player p
-                        && p.getUUID().equals(hostilePlayerUUID)) setTarget(null);
+        // player aggression: besiege the hostile player until they die.
+        // No timer: hostility only ends on the player's death (or the
+        // player switching to creative/spectator, who are ignored).
+        // A player who logs out or changes dimension keeps the grudge:
+        // it resumes when they are back in this level.
+        if (hostilePlayerUUID != null && level() instanceof ServerLevel sl) {
+            Player hp = sl.getEntity(hostilePlayerUUID) instanceof Player p ? p : null;
+            if (hp != null && (!hp.isAlive() || hp.isCreative() || hp.isSpectator())) {
                 hostilePlayerUUID = null;
+                if (getTarget() instanceof Player) setTarget(null);
+            } else if (hp != null && !isNonCombat()
+                    && getTarget() != hp && tickCount % 10 == 0) {
+                setTarget(hp); // reacquire after eating/retreat interruptions
             }
         }
         // leash: drop target too far from guard post (alarm responders may travel
@@ -1087,9 +1082,8 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         private LivingEntity threat;
         @Override public boolean canUse() {
             // flee a hostile player too (healer/ammo runner don't fight back)
-            if (hostilePlayerTicks > 0 && level() instanceof ServerLevel sl
-                    && hostilePlayerUUID != null) {
-                Player hp = sl.getPlayerByUUID(hostilePlayerUUID);
+            if (hostilePlayerUUID != null && level() instanceof ServerLevel sl) {
+                Player hp = sl.getEntity(hostilePlayerUUID) instanceof Player p ? p : null;
                 if (hp != null && hp.isAlive() && distanceToSqr(hp) < 14 * 14) {
                     threat = hp; return true;
                 }

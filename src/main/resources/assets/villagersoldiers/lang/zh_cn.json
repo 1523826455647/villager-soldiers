@@ -64,5 +64,10 @@
   "item.villagersoldiers.pillager_captain_spawn_egg": "掠夺者队长刷怪蛋",
   "message.villagersoldiers.captain_dead": "掠夺者队长已被击杀，掠夺者士气崩溃！",
   "message.villagersoldiers.enemy_routed": "%s 已逃离战场（残敌逃散）",
-  "message.villagersoldiers.player_aggression": "%s 攻击了村民！附近的村民士兵已敌对（60 秒）"
+  "message.villagersoldiers.player_aggression": "%s 攻击了村民！附近的村民士兵已敌对，将围攻至死",
+  "block.villagersoldiers.cheval_de_frise": "木拒马",
+  "block.villagersoldiers.iron_cheval_de_frise": "铁拒马",
+  "message.villagersoldiers.cheval_health": "拒马耐久：%s / %s",
+  "message.villagersoldiers.wild_undead_patrol": "附近发现亡灵巡逻队！",
+  "message.villagersoldiers.wild_pillager_squad": "附近发现掠夺者小队！"
 }
