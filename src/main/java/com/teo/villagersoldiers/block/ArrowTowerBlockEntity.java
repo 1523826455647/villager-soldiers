@@ -188,6 +188,10 @@ public class ArrowTowerBlockEntity extends BlockEntity implements Container, Men
         // over 40 blocks, so base-damage scaling alone would under-deliver)
         arrow.setBaseDamage(2.4);
         arrow.getPersistentData().putBoolean("VSTowerArrow", true);
+        // v2.5.1: tower position anchors rout resolution for fleeing remnants
+        arrow.getPersistentData().putDouble("VSTowerX", worldPosition.getX() + 0.5);
+        arrow.getPersistentData().putDouble("VSTowerY", worldPosition.getY() + 0.5);
+        arrow.getPersistentData().putDouble("VSTowerZ", worldPosition.getZ() + 0.5);
         arrow.pickup = AbstractArrow.Pickup.DISALLOWED; // consumed ammo stays consumed
         // never a fire arrow: houses must not catch fire
         arrow.setRemainingFireTicks(0);

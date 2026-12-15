@@ -4,6 +4,8 @@ import com.mojang.logging.LogUtils;
 import com.teo.villagersoldiers.client.ClientSetup;
 import com.teo.villagersoldiers.entity.VillagerSoldierEntity;
 import com.teo.villagersoldiers.entity.UndeadLegion;
+import com.teo.villagersoldiers.entity.PillagerFaction;
+import com.teo.villagersoldiers.entity.RoutResolution;
 import com.teo.villagersoldiers.invasion.InvasionManager;
 import com.teo.villagersoldiers.menu.SoldierMenu;
 import com.teo.villagersoldiers.block.ArrowTowerBlock;
@@ -49,7 +51,7 @@ import org.slf4j.Logger;
 @Mod(VillagerSoldiers.MODID)
 public class VillagerSoldiers {
     public static final String MODID = "villagersoldiers";
-    private static final Logger LOGGER = LogUtils.getLogger();
+    public static final Logger LOGGER = LogUtils.getLogger();
 
     public static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, MODID);
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MODID);
@@ -72,6 +74,7 @@ public class VillagerSoldiers {
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> PATROL = regEntity("patrol", SoldierClass.PATROL);
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> KNIGHT = regEntity("knight", SoldierClass.KNIGHT);
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> AMMO_RUNNER = regEntity("ammo_runner", SoldierClass.AMMO_RUNNER);
+    public static final RegistryObject<EntityType<VillagerSoldierEntity>> CROSSBOWMAN = regEntity("crossbowman", SoldierClass.CROSSBOWMAN);
 
     // Undead Legion (v2.0)
     public static final RegistryObject<EntityType<UndeadLegion.ZombieInfantry>> ZOMBIE_INFANTRY =
@@ -108,6 +111,11 @@ public class VillagerSoldiers {
             ENTITIES.register("lich_king", () -> EntityType.Builder
                     .<UndeadLegion.LichKing>of(UndeadLegion.LichKing::new, MobCategory.MONSTER)
                     .sized(0.84f, 2.79f).clientTrackingRange(10).build("lich_king"));
+    // Pillager faction refit (v2.5): captain
+    public static final RegistryObject<EntityType<PillagerFaction.PillagerCaptain>> PILLAGER_CAPTAIN =
+            ENTITIES.register("pillager_captain", () -> EntityType.Builder
+                    .<PillagerFaction.PillagerCaptain>of(PillagerFaction.PillagerCaptain::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.95f).clientTrackingRange(10).build("pillager_captain"));
 
     public static final RegistryObject<Block> SUPPLY_CRATE = BLOCKS.register("supply_crate",
             () -> new SupplyCrateBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(2.0f).sound(SoundType.WOOD)));
@@ -146,6 +154,7 @@ public class VillagerSoldiers {
     public static final RegistryObject<Item> PATROL_EGG = egg("patrol_spawn_egg", PATROL, 0x2F5D8A, 0xC0C0C0);
     public static final RegistryObject<Item> KNIGHT_EGG = egg("knight_spawn_egg", KNIGHT, 0x2A2A32, 0xD4AF37);
     public static final RegistryObject<Item> AMMO_RUNNER_EGG = egg("ammo_runner_spawn_egg", AMMO_RUNNER, 0x8A6B3A, 0xE8E0C8);
+    public static final RegistryObject<Item> CROSSBOWMAN_EGG = egg("crossbowman_spawn_egg", CROSSBOWMAN, 0x5A3A2A, 0xC0392B);
     public static final RegistryObject<Item> ZOMBIE_INFANTRY_EGG = ITEMS.register("zombie_infantry_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_INFANTRY, 0x2E4A2E, 0x8A8A8A, new Item.Properties()));
     public static final RegistryObject<Item> SKELETON_CROSSBOWMAN_EGG = ITEMS.register("skeleton_crossbowman_spawn_egg",
@@ -162,6 +171,8 @@ public class VillagerSoldiers {
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_ELITE, 0x2E4A2E, 0x4AEDD9, new Item.Properties()));
     public static final RegistryObject<Item> LICH_KING_EGG = ITEMS.register("lich_king_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(LICH_KING, 0x1A1A22, 0xD4AF37, new Item.Properties()));
+    public static final RegistryObject<Item> PILLAGER_CAPTAIN_EGG = ITEMS.register("pillager_captain_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(PILLAGER_CAPTAIN, 0x4A4A4A, 0x8A2A2A, new Item.Properties()));
     public static final RegistryObject<Item> UNDEAD_CORE = ITEMS.register("undead_core",
             () -> new Item(new Item.Properties().rarity(net.minecraft.world.item.Rarity.RARE)));
     public static final RegistryObject<Item> XP_CRYSTAL = ITEMS.register("xp_crystal",
@@ -174,11 +185,11 @@ public class VillagerSoldiers {
             .icon(() -> new ItemStack(SOLDIER_EGG.get()))
             .displayItems((params, out) -> {
                 out.accept(SOLDIER_EGG.get()); out.accept(ARCHER_EGG.get());
-                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get());
+                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get());
                 out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
                 out.accept(WITCH_PRIEST_EGG.get()); out.accept(CREEPER_BOMBER_EGG.get());
                 out.accept(SKELETON_RIDER_EGG.get()); out.accept(SPIDER_SCOUT_EGG.get());
-                out.accept(ZOMBIE_ELITE_EGG.get()); out.accept(LICH_KING_EGG.get());
+                out.accept(ZOMBIE_ELITE_EGG.get()); out.accept(LICH_KING_EGG.get()); out.accept(PILLAGER_CAPTAIN_EGG.get());
                 out.accept(UNDEAD_CORE.get());
                 out.accept(XP_CRYSTAL.get()); out.accept(WAR_BANNER.get());
             }).build());
@@ -191,11 +202,19 @@ public class VillagerSoldiers {
         MinecraftForge.EVENT_BUS.addListener(this::onDeath);
         MinecraftForge.EVENT_BUS.addListener(this::onEntityJoin);
         MinecraftForge.EVENT_BUS.addListener(this::onLivingHurt);
+        MinecraftForge.EVENT_BUS.addListener(this::onPlayerAggression);
         MinecraftForge.EVENT_BUS.addListener(InvasionManager::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener(PillagerFaction::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener(PillagerFaction::onLivingHurt);
+        MinecraftForge.EVENT_BUS.addListener(RoutResolution::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener(RoutResolution::onLivingHurt);
+        MinecraftForge.EVENT_BUS.addListener(
+                com.teo.villagersoldiers.village.GarrisonHandler::onServerTick);
         MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onServerTick);
         MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onLivingHurt);
-        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e) ->
-                InvasionManager.registerCommands(e.getDispatcher()));
+        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e) -> {
+            InvasionManager.registerCommands(e.getDispatcher());
+        });
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> ClientSetup::init);
         LOGGER.info("Villager Soldiers loaded");
     }
@@ -209,6 +228,7 @@ public class VillagerSoldiers {
         event.put(PATROL.get(), VillagerSoldierEntity.createAttributes(SoldierClass.PATROL).build());
         event.put(KNIGHT.get(), VillagerSoldierEntity.createAttributes(SoldierClass.KNIGHT).build());
         event.put(AMMO_RUNNER.get(), VillagerSoldierEntity.createAttributes(SoldierClass.AMMO_RUNNER).build());
+        event.put(CROSSBOWMAN.get(), VillagerSoldierEntity.createAttributes(SoldierClass.CROSSBOWMAN).build());
         event.put(ZOMBIE_INFANTRY.get(), UndeadLegion.ZombieInfantry.createAttributes().build());
         event.put(SKELETON_CROSSBOWMAN.get(), UndeadLegion.SkeletonCrossbowman.createAttributes().build());
         event.put(WITCH_PRIEST.get(), UndeadLegion.WitchPriest.createAttributes().build());
@@ -217,6 +237,7 @@ public class VillagerSoldiers {
         event.put(SPIDER_SCOUT.get(), UndeadLegion.SpiderScout.createAttributes().build());
         event.put(ZOMBIE_ELITE.get(), UndeadLegion.ZombieElite.createAttributes().build());
         event.put(LICH_KING.get(), UndeadLegion.LichKing.createAttributes().build());
+        event.put(PILLAGER_CAPTAIN.get(), PillagerFaction.PillagerCaptain.createAttributes().build());
     }
 
     private void onInteract(PlayerInteractEvent.EntityInteract event) {
@@ -281,6 +302,7 @@ public class VillagerSoldiers {
         else if (held.is(Items.GOLDEN_APPLE)) type = HEALER;
         else if (held.is(Items.COMPASS)) type = PATROL;
         else if (held.is(Items.ARROW)) type = AMMO_RUNNER;
+        else if (held.is(Items.CROSSBOW)) type = CROSSBOWMAN;
         if (type == null) return;
         Player player = event.getEntity();
         VillagerSoldierEntity soldier = type.get().create(event.getLevel());
@@ -308,6 +330,9 @@ public class VillagerSoldiers {
 
     private void onEntityJoin(net.minecraftforge.event.entity.EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide()) return;
+        RoutResolution.onJoin(event.getEntity());
+        com.teo.villagersoldiers.village.GarrisonHandler.onJoin(event.getEntity());
+        PillagerFaction.onJoin(event.getEntity());
         if (event.getEntity() instanceof net.minecraft.world.entity.monster.Monster monster) {
             boolean already = monster.targetSelector.getAvailableGoals().stream()
                     .anyMatch(g -> g.getGoal() instanceof SoldierTargetGoal);
@@ -327,6 +352,7 @@ public class VillagerSoldiers {
             else if (victim instanceof UndeadLegion.SpiderScout) xp = 15;
             else if (victim instanceof UndeadLegion.LichKing) xp = 150;
             else if (victim instanceof UndeadLegion.ZombieElite) xp = 40;
+            else if (victim instanceof PillagerFaction.PillagerCaptain) xp = 50;
             else if (victim instanceof Zombie) xp = 10;
             else if (victim instanceof AbstractSkeleton) xp = 15;
             else if (victim instanceof Creeper) xp = 20;
@@ -367,6 +393,40 @@ public class VillagerSoldiers {
         elite.discard();
         knight.finishKnightPromotion(ratio);
         return knight;
+    }
+
+    /**
+     * Player aggression (v2.5.1): damaging a villager or a soldier (not
+     * just killing) turns every soldier within 48 blocks hostile to that
+     * player for 60s, refreshed by each further hit. Anti gear-farming:
+     * killing a soldier for his kit means fighting the whole squad, and
+     * the equipment drop is unchanged. Broadcast once per trigger.
+     */
+    private void onPlayerAggression(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
+        if (event.getAmount() <= 0) return;
+        var victim = event.getEntity();
+        if (victim.level().isClientSide()) return;
+        if (!(victim instanceof Villager) && !(victim instanceof VillagerSoldierEntity)) return;
+        if (!(event.getSource().getEntity() instanceof Player attacker)) return;
+        var soldiers = victim.level().getEntitiesOfClass(VillagerSoldierEntity.class,
+                victim.getBoundingBox().inflate(48),
+                net.minecraft.world.entity.LivingEntity::isAlive);
+        boolean newly = false;
+        for (VillagerSoldierEntity s : soldiers) {
+            if (!s.isHostileTo(attacker)) newly = true;
+            s.setHostileToPlayer(attacker);
+        }
+        if (!soldiers.isEmpty() && newly
+                && victim.level() instanceof net.minecraft.server.level.ServerLevel sl) {
+            sl.playSound(null, victim.blockPosition(),
+                    net.minecraft.sounds.SoundEvents.RAID_HORN.value(),
+                    net.minecraft.sounds.SoundSource.NEUTRAL, 2.0f, 0.8f);
+            Component msg = Component.translatable(
+                    "message.villagersoldiers.player_aggression", attacker.getDisplayName());
+            sl.players().stream()
+                    .filter(p -> p.distanceToSqr(victim.position()) < 64 * 64)
+                    .forEach(p -> p.displayClientMessage(msg, false));
+        }
     }
 
     /** Crossbow bolts pierce shields: blocking only halves the damage. */

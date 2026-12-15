@@ -53,9 +53,16 @@
   "message.villagersoldiers.invasion_rest": "第 %s 波已击退！休整 %s 秒，抓紧补给，下一波即将到来！",
   "entity.villagersoldiers.ammo_runner": "弹药手",
   "item.villagersoldiers.ammo_runner_spawn_egg": "弹药手刷怪蛋",
+  "entity.villagersoldiers.crossbowman": "村民弩手",
+  "item.villagersoldiers.crossbowman_spawn_egg": "村民弩手刷怪蛋",
   "block.villagersoldiers.arrow_tower": "箭塔",
   "entity.villagersoldiers.zombie_elite": "僵尸精英",
   "entity.villagersoldiers.lich_king": "巫妖王",
   "item.villagersoldiers.zombie_elite_spawn_egg": "僵尸精英刷怪蛋",
-  "item.villagersoldiers.lich_king_spawn_egg": "巫妖王刷怪蛋"
+  "item.villagersoldiers.lich_king_spawn_egg": "巫妖王刷怪蛋",
+  "entity.villagersoldiers.pillager_captain": "掠夺者队长",
+  "item.villagersoldiers.pillager_captain_spawn_egg": "掠夺者队长刷怪蛋",
+  "message.villagersoldiers.captain_dead": "掠夺者队长已被击杀，掠夺者士气崩溃！",
+  "message.villagersoldiers.enemy_routed": "%s 已逃离战场（残敌逃散）",
+  "message.villagersoldiers.player_aggression": "%s 攻击了村民！附近的村民士兵已敌对（60 秒）"
 }

@@ -120,7 +120,26 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     private int chargeCooldown = 0;
     private int chargeWindow = 0;
     private int counterCooldown = 0;
+    private int sweepCooldownTicks = 0; // v2.4.1: per-swordsman sweep cooldown (100 ticks = 5s)
     private int ignoreTicks = 0;
+    // Player aggression (v2.5.1): a player who damages a villager or a
+    // soldier is attacked by nearby soldiers for 60s (refreshed per hit),
+    // so farming soldiers for their gear means fighting the whole squad.
+    public static final int HOSTILE_PLAYER_TICKS = 1200; // 60s
+    private UUID hostilePlayerUUID = null;
+    private int hostilePlayerTicks = 0;
+
+    /** Turn hostile to this player (combat classes attack; healers flee). */
+    public void setHostileToPlayer(Player player) {
+        hostilePlayerUUID = player.getUUID();
+        hostilePlayerTicks = HOSTILE_PLAYER_TICKS;
+        retreating = false;
+        if (!isNonCombat()) setTarget(player);
+    }
+
+    public boolean isHostileTo(Player player) {
+        return hostilePlayerTicks > 0 && player.getUUID().equals(hostilePlayerUUID);
+    }
 
     public VillagerSoldierEntity(EntityType<? extends VillagerSoldierEntity> type, Level level, SoldierClass cls) {
         super(type, level);
@@ -142,6 +161,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     public int getMode() { return entityData.get(DATA_MODE); }
     public int getPoseFlags() { return entityData.get(DATA_POSE); }
     public BlockPos getGuardPos() { return guardPos != null ? guardPos : blockPosition(); }
+    public void setGuardPos(BlockPos pos) { this.guardPos = pos; }
     public BlockPos getBarracksPos() { return barracksPos; }
     public void bindBarracks(BlockPos pos) { this.barracksPos = pos; }
     /** Barracks still exists and is in this dimension. */
@@ -241,6 +261,15 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.GOLDEN_APPLE, 2));
                 inventory.setItem(7, new ItemStack(Items.BREAD, 8));
+            }
+            case CROSSBOWMAN -> {
+                // Piercing I crossbow, full chainmail, NO shield in offhand (explicit)
+                inventory.setItem(0, enchanted(Items.CROSSBOW,
+                        net.minecraft.world.item.enchantment.Enchantments.PIERCING, 1, null, 0));
+                inventory.setItem(5, ItemStack.EMPTY);
+                setArmor(Items.CHAINMAIL_HELMET, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, Items.CHAINMAIL_BOOTS);
+                inventory.setItem(6, new ItemStack(Items.BREAD, 8));
+                inventory.setItem(7, new ItemStack(Items.ARROW, 32));
             }
             case AMMO_RUNNER -> {
                 setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
@@ -379,6 +408,8 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             goalSelector.addGoal(3, new AmmoRunGoal());
         } else if (soldierClass == SoldierClass.ARCHER) {
             goalSelector.addGoal(3, new ArcherGoal());
+        } else if (soldierClass == SoldierClass.CROSSBOWMAN) {
+            goalSelector.addGoal(3, new CrossbowGoal());
         } else if (soldierClass == SoldierClass.PATROL || soldierClass == SoldierClass.KNIGHT) {
             goalSelector.addGoal(3, new PatrolCombatGoal());
         } else if (soldierClass == SoldierClass.CAVALRY) {
@@ -429,19 +460,74 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 le.push(dir.x, 0.45, dir.z);
             }
         }
-        // Swordsman sweep: nearby enemies around the main target take fixed 2 damage + knockback
+        // Swordsman sweep: nearby enemies around the main target take fixed 2 damage + knockback.
+        // v2.4.1: in mass battles many swordsmen sweep the same enemy in the same
+        // tick and each push() added up, launching zombies skyward. Now a target
+        // only takes sweep knockback once per 10 ticks, and the resulting
+        // velocity is capped (horizontal 0.5, vertical 0.25) so it can never
+        // stack beyond a single normal shove.
         if (ok && (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.ELITE || soldierClass == SoldierClass.PATROL || soldierClass == SoldierClass.KNIGHT) && target instanceof LivingEntity le && !level().isClientSide) {
+            // Main-target melee knockback from vanilla can stack the same way
+            // when a crowd focuses one enemy; cap it too (knight charge and
+            // cavalry charge above intentionally keep their heavier shove).
+            if (soldierClass != SoldierClass.KNIGHT) clampKnockback(le, 0.6, 0.3);
+            // v2.4.1: sweep has a 5s (100 tick) per-swordsman cooldown;
+            // attacks during cooldown are plain single-target hits.
+            if (sweepCooldownTicks > 0) return ok;
             float sweep = 2.0f;
+            long now = level().getGameTime();
+            boolean swept = false;
             for (Mob e : level().getEntitiesOfClass(Mob.class, le.getBoundingBox().inflate(2.2),
                     m -> m != le && m instanceof Enemy && m.isAlive() && !(m instanceof VillagerSoldierEntity))) {
+                swept = true;
                 e.hurt(damageSources().mobAttack(this), sweep);
-                Vec3 dir = e.position().subtract(position());
-                if (dir.lengthSqr() > 0.01) { dir = dir.normalize().scale(0.5); e.push(dir.x, 0.25, dir.z); }
+                long lastKb = e.getPersistentData().getLong("VSSweepKbTick");
+                if (now - lastKb >= 10) {
+                    e.getPersistentData().putLong("VSSweepKbTick", now);
+                    Vec3 dir = e.position().subtract(position());
+                    dir = new Vec3(dir.x, 0, dir.z);
+                    if (dir.lengthSqr() > 0.01) { dir = dir.normalize().scale(0.5); e.push(dir.x, 0.25, dir.z); }
+                }
+                // hurt() itself also applies vanilla knockback; cap every time.
+                clampKnockback(e, 0.5, 0.25);
             }
+            if (swept) sweepCooldownTicks = 100;
             if (level() instanceof ServerLevel sl)
                 sl.sendParticles(ParticleTypes.SWEEP_ATTACK, le.getX(), le.getY() + 1.0, le.getZ(), 1, 0, 0, 0, 0);
         }
         return ok;
+    }
+
+    /**
+     * Death drops everything (v2.5.1, user spec): all equipment and the
+     * whole backpack drop at 100%, no reduced drop chance. Anti-farming
+     * is the squad's hostile retaliation, not drop suppression. Equipment
+     * slots share stacks with inventory slots 0-5, so dropping the
+     * inventory once drops each item exactly once (drop chances stay 0
+     * to avoid vanilla equipment drops duplicating them).
+     */
+    @Override
+    protected void dropCustomDeathLoot(DamageSource source, int looting, boolean recentlyHit) {
+        super.dropCustomDeathLoot(source, looting, recentlyHit);
+        for (int i = 0; i < INV_SIZE; i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (!stack.isEmpty()) {
+                spawnAtLocation(stack.copy());
+                inventory.setItem(i, ItemStack.EMPTY);
+            }
+        }
+    }
+
+    /** Cap an entity's velocity so repeated knockback cannot stack into a launch. */
+    private static void clampKnockback(LivingEntity e, double maxHorizontal, double maxVertical) {
+        Vec3 v = e.getDeltaMovement();
+        double horiz = Math.sqrt(v.x * v.x + v.z * v.z);
+        double scale = horiz > maxHorizontal ? maxHorizontal / horiz : 1.0;
+        double vy = Math.min(v.y, maxVertical);
+        if (scale < 1.0 || vy != v.y) {
+            e.setDeltaMovement(v.x * scale, vy, v.z * scale);
+            e.hurtMarked = true;
+        }
     }
 
     @Override
@@ -454,6 +540,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (aimingTicks > 0) aimingTicks--;
         if (castingTicks > 0) castingTicks--;
         if (alarmCooldown > 0) alarmCooldown--;
+        if (sweepCooldownTicks > 0) sweepCooldownTicks--;
         if (alarmLeashTicks > 0) alarmLeashTicks--;
         if (supplyCooldown > 0) supplyCooldown--;
         if (ammoCooldown > 0) ammoCooldown--;
@@ -471,6 +558,16 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             }
         } else retreatTicks = 0;
         if (tickCount % 10 == 0) pickupNearbyLoot();
+        // wilderness patrols move on after their lifetime (v2.5.1)
+        if (tickCount % 100 == 0) {
+            long wildUntil = getPersistentData().getLong("VSWildPatrolUntil");
+            if (wildUntil > 0 && level().getGameTime() > wildUntil
+                    && level().getEntitiesOfClass(Player.class,
+                            getBoundingBox().inflate(48), Player::isAlive).isEmpty()) {
+                discard();
+                return;
+            }
+        }
         int pose = 0;
         if (isUsingItem() && getUsedItemHand() == InteractionHand.OFF_HAND) pose |= POSE_BLOCKING;
         if (aimingTicks > 0) pose |= POSE_AIMING;
@@ -482,6 +579,10 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 && !isNonCombat()) {
             pursuitTicks = PURSUIT_TICKS;
             lastEnemyPos = curTarget.position();
+            // v2.5.1: a pursued enemy that escapes past the leash and goes
+            // quiet is judged routed instead of freezing at the loaded edge
+            if (curTarget instanceof Mob mobTarget)
+                RoutResolution.engage(mobTarget, RoutResolution.anchorOf(this));
         } else if (pursuitTicks > 0) {
             pursuitTicks--;
             if (pursuitTicks == 0) lastEnemyPos = null;
@@ -551,13 +652,36 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         // alarm: an engaged soldier calls guard/patrol allies within 48 blocks to the same target
         LivingEntity engaged = getTarget();
         if (!retreating && engaged != null && engaged.isAlive() && engaged instanceof Enemy && alarmCooldown <= 0) broadcastAlarm(engaged);
+        // player aggression: keep the hostile player targeted until the
+        // 60s timer fades; then stand down and return to guard duty
+        if (hostilePlayerTicks > 0) {
+            hostilePlayerTicks--;
+            if (!isNonCombat() && level() instanceof ServerLevel sl) {
+                Player hp = hostilePlayerUUID != null
+                        ? sl.getPlayerByUUID(hostilePlayerUUID) : null;
+                if (hp == null || !hp.isAlive()) {
+                    hostilePlayerTicks = 0;
+                    hostilePlayerUUID = null;
+                    if (getTarget() instanceof Player) setTarget(null);
+                } else if (getTarget() != hp && tickCount % 10 == 0) {
+                    setTarget(hp); // reacquire after eating/retreat interruptions
+                }
+            }
+            if (hostilePlayerTicks == 0) {
+                if (getTarget() instanceof Player p
+                        && p.getUUID().equals(hostilePlayerUUID)) setTarget(null);
+                hostilePlayerUUID = null;
+            }
+        }
         // leash: drop target too far from guard post (alarm responders may travel
-        // beyond their post; while mopping up the leash extends to 64 blocks)
+        // beyond their post; while mopping up the leash extends to 64 blocks).
+        // A hostile player is exempt: the squad chases the attacker off.
         LivingEntity t = getTarget();
         boolean alarmExempt = t != null && alarmLeashTicks > 0 && t.getUUID().equals(alarmTargetUUID);
+        boolean hostileExempt = t instanceof Player hp2 && isHostileTo(hp2);
         double leash = pursuing ? PURSUIT_RADIUS : 48;
-        if (t != null && !alarmExempt && (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && t.distanceToSqr(Vec3.atCenterOf(getGuardPos())) > leash * leash) setTarget(null);
-        if (t != null && (t instanceof Player || t instanceof Villager || t instanceof VillagerSoldierEntity)) setTarget(null);
+        if (t != null && !alarmExempt && !hostileExempt && (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && t.distanceToSqr(Vec3.atCenterOf(getGuardPos())) > leash * leash) setTarget(null);
+        if (t != null && !hostileExempt && (t instanceof Player || t instanceof Villager || t instanceof VillagerSoldierEntity)) setTarget(null);
         if (soldierClass == SoldierClass.KNIGHT) tickKnightSkills();
         // barracks (v2.1): auto-bind to a nearby barracks; validate binding
         if (tickCount % 200 == 0 && (getMode() == MODE_GUARD || getMode() == MODE_PATROL)) {
@@ -941,6 +1065,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             AABB box = getBoundingBox().inflate(12);
             List<LivingEntity> allies = level().getEntitiesOfClass(LivingEntity.class, box,
                     e -> (e instanceof VillagerSoldierEntity || e instanceof Player || e instanceof Villager)
+                            && !(e instanceof Player hp && isHostileTo(hp))
                             && e.isAlive() && e.getHealth() < e.getMaxHealth());
             if (allies.isEmpty()) { healCooldown = 20; return; }
             allies.sort((a, b) -> Float.compare(a.getHealth() / a.getMaxHealth(), b.getHealth() / b.getMaxHealth()));
@@ -961,6 +1086,14 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         FleeGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
         private LivingEntity threat;
         @Override public boolean canUse() {
+            // flee a hostile player too (healer/ammo runner don't fight back)
+            if (hostilePlayerTicks > 0 && level() instanceof ServerLevel sl
+                    && hostilePlayerUUID != null) {
+                Player hp = sl.getPlayerByUUID(hostilePlayerUUID);
+                if (hp != null && hp.isAlive() && distanceToSqr(hp) < 14 * 14) {
+                    threat = hp; return true;
+                }
+            }
             List<Mob> mobs = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(10),
                     e -> e instanceof Enemy && e.isAlive());
             if (mobs.isEmpty()) return false;
@@ -1018,6 +1151,75 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         }
     }
 
+
+    /**
+     * Crossbowman (v2.4.1): 4s reload, ~12 damage bolt that pierces shields
+     * (blocking only halves it, same VSPierce mechanism as skeleton
+     * crossbowmen), range 32, prioritizes the highest-health enemy in range
+     * (anti-elite/boss marksman). Consumes backpack arrows.
+     */
+    class CrossbowGoal extends Goal {
+        private int reloadTicks = 0;
+        CrossbowGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        @Override public boolean canUse() {
+            return eatingTicks <= 0 && pickTarget() != null;
+        }
+        private LivingEntity pickTarget() {
+            // a hostile player outranks the usual highest-health pick
+            LivingEntity cur = getTarget();
+            if (cur instanceof Player hp && isHostileTo(hp) && hp.isAlive()) return hp;
+            LivingEntity best = null;
+            for (Mob e : level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(32),
+                    m -> m instanceof Enemy && m.isAlive() && !(m instanceof VillagerSoldierEntity))) {
+                if (best == null || e.getHealth() > best.getHealth()) best = e;
+            }
+            if (best != null) setTarget(best);
+            return best;
+        }
+        private boolean consumeArrow() {
+            for (int i = 6; i < INV_SIZE; i++) {
+                ItemStack s = inventory.getItem(i);
+                if (s.is(Items.ARROW)) { s.shrink(1); return true; }
+            }
+            return false;
+        }
+        @Override public void tick() {
+            LivingEntity t = pickTarget();
+            if (t == null) return;
+            double dist = distanceTo(t);
+            aimingTicks = 10;
+            getLookControl().setLookAt(t, 30f, 30f);
+            if (dist < 14) {
+                // 4s reload means the crossbowman must kite earlier and
+                // harder than an archer or melee elites run him down.
+                Vec3 away = position().subtract(t.position()).normalize().scale(16).add(position());
+                if (getMode() == MODE_GUARD || getMode() == MODE_PATROL) {
+                    Vec3 guard = Vec3.atCenterOf(getGuardPos());
+                    if (away.distanceTo(guard) > 40)
+                        away = guard.add(away.subtract(guard).normalize().scale(40));
+                }
+                getNavigation().moveTo(away.x, away.y, away.z, 1.35);
+            } else if (dist > 28) {
+                getNavigation().moveTo(t, 1.1);
+            } else getNavigation().stop();
+            if (reloadTicks > 0) reloadTicks--;
+            if (dist <= 32 && reloadTicks <= 0 && hasLineOfSight(t) && consumeArrow()) {
+                Arrow bolt = new Arrow(level(), VillagerSoldierEntity.this);
+                double dx = t.getX() - getX(), dy = t.getY(0.6) - bolt.getY(), dz = t.getZ() - getZ();
+                double horiz = Math.sqrt(dx * dx + dz * dz);
+                bolt.shoot(dx, dy + horiz * 0.08, dz, 2.0f, 1.5f);
+                double dmg = 12.0 + (getLevel() - 1) * soldierClass.powerPerLevel;
+                bolt.setBaseDamage(dmg / 2.0); // damage = base * velocity (~2.0)
+                bolt.setCritArrow(true);
+                bolt.setPierceLevel((byte) 1); // Piercing I
+                bolt.getPersistentData().putBoolean("VSPierce", true);
+                bolt.getPersistentData().putFloat("VSPierceDamage", (float) dmg);
+                level().addFreshEntity(bolt);
+                level().playSound(null, blockPosition(), SoundEvents.CROSSBOW_SHOOT, SoundSource.NEUTRAL, 1.0f, 1.0f);
+                reloadTicks = 80; // 4s reload
+            }
+        }
+    }
 
     /** Patrol class: bow beyond 8 blocks, iron sword within 8 blocks, with visible weapon swap. */
     class PatrolCombatGoal extends Goal {
@@ -1144,7 +1346,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     /** Loot = backpack items that are not food reserves (rotten flesh counts as loot) and not the patrol bow. */
     private boolean isLootSlot(int slot) {
         if ((soldierClass == SoldierClass.PATROL || soldierClass == SoldierClass.KNIGHT) && slot == 7) return false;
-        if (soldierClass == SoldierClass.AMMO_RUNNER && inventory.getItem(slot).is(Items.ARROW)) return false;
+        if ((soldierClass == SoldierClass.AMMO_RUNNER || soldierClass == SoldierClass.CROSSBOWMAN) && inventory.getItem(slot).is(Items.ARROW)) return false;
         ItemStack s = inventory.getItem(slot);
         if (s.isEmpty()) return false;
         if (s.is(Items.GOLDEN_APPLE) || s.is(Items.ENCHANTED_GOLDEN_APPLE)) return false;

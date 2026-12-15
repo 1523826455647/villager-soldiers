@@ -672,7 +672,8 @@ public final class UndeadLegion {
             soldiers.sort(Comparator.comparingDouble(this::distanceToSqr));
             for (VillagerSoldierEntity s : soldiers) {
                 if (s.getSoldierClass() == SoldierClass.HEALER
-                        || s.getSoldierClass() == SoldierClass.ARCHER) {
+                        || s.getSoldierClass() == SoldierClass.ARCHER
+                        || s.getSoldierClass() == SoldierClass.CROSSBOWMAN) {
                     setTarget(s);
                     return;
                 }

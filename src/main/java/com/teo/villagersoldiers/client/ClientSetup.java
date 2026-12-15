@@ -13,6 +13,7 @@ import net.minecraft.client.renderer.entity.CreeperRenderer;
 import net.minecraft.client.renderer.entity.SpiderRenderer;
 import net.minecraft.client.renderer.entity.ZombieVillagerRenderer;
 import net.minecraft.client.renderer.entity.WitherSkeletonRenderer;
+import net.minecraft.client.renderer.entity.PillagerRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.resources.ResourceLocation;
 import com.teo.villagersoldiers.entity.UndeadLegion;
@@ -38,6 +39,7 @@ public class ClientSetup {
         event.registerEntityRenderer(VillagerSoldiers.PATROL.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.KNIGHT.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.AMMO_RUNNER.get(), SoldierRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.CROSSBOWMAN.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.ZOMBIE_INFANTRY.get(), ZombieInfantryRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.SKELETON_CROSSBOWMAN.get(), SkeletonCrossbowmanRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.WITCH_PRIEST.get(), WitchPriestRenderer::new);
@@ -46,6 +48,7 @@ public class ClientSetup {
         event.registerEntityRenderer(VillagerSoldiers.SPIDER_SCOUT.get(), SpiderScoutRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.ZOMBIE_ELITE.get(), ZombieEliteRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.LICH_KING.get(), LichKingRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.PILLAGER_CAPTAIN.get(), PillagerCaptainRenderer::new);
     }
 
     static class ZombieInfantryRenderer extends ZombieRenderer {
@@ -93,6 +96,10 @@ public class ClientSetup {
         @Override protected void scale(net.minecraft.world.entity.monster.AbstractSkeleton e, PoseStack pose, float partial) {
             pose.scale(1.4f, 1.4f, 1.4f);
         }
+    }
+    static class PillagerCaptainRenderer extends PillagerRenderer {
+        PillagerCaptainRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        // Vanilla pillager texture; captain reads via banner + iron armor + axe + name.
     }
     static class SpiderScoutRenderer extends SpiderRenderer {
         private static final ResourceLocation TEX =

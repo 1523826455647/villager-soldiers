@@ -53,9 +53,16 @@
   "message.villagersoldiers.invasion_rest": "Wave %s repelled! %s seconds to rest and resupply!",
   "entity.villagersoldiers.ammo_runner": "Ammo Runner",
   "item.villagersoldiers.ammo_runner_spawn_egg": "Ammo Runner Spawn Egg",
+  "entity.villagersoldiers.crossbowman": "Villager Crossbowman",
+  "item.villagersoldiers.crossbowman_spawn_egg": "Villager Crossbowman Spawn Egg",
   "block.villagersoldiers.arrow_tower": "Arrow Tower",
   "entity.villagersoldiers.zombie_elite": "Zombie Elite",
   "entity.villagersoldiers.lich_king": "Lich King",
   "item.villagersoldiers.zombie_elite_spawn_egg": "Zombie Elite Spawn Egg",
-  "item.villagersoldiers.lich_king_spawn_egg": "Lich King Spawn Egg"
+  "item.villagersoldiers.lich_king_spawn_egg": "Lich King Spawn Egg",
+  "entity.villagersoldiers.pillager_captain": "Pillager Captain",
+  "item.villagersoldiers.pillager_captain_spawn_egg": "Pillager Captain Spawn Egg",
+  "message.villagersoldiers.captain_dead": "The pillager captain has fallen - their morale breaks!",
+  "message.villagersoldiers.enemy_routed": "%s has fled the battlefield (routed)",
+  "message.villagersoldiers.player_aggression": "%s attacked a villager! Nearby villager soldiers are hostile (60s)"
 }
