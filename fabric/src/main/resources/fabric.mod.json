@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "villagersoldiers",
+  "version": "${version}",
+  "name": "Villager Soldiers",
+  "description": "Villager soldiers, undead legion, pillager faction, arrow towers and cheval de frise. Fabric 1.21.1 port.",
+  "authors": [
+    "Teo"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.teo.villagersoldiers.VillagerSoldiersFabric"
+    ],
+    "client": [
+      "com.teo.villagersoldiers.client.ClientInit"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.9",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "accessWidener": "villagersoldiers.accesswidener"
+}

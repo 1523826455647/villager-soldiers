@@ -1,0 +1,7 @@
+pluginManagement {
+    repositories {
+        maven { url = uri("$rootDir/localrepo") }
+        maven { url 'https://maven.fabricmc.net/' }
+    }
+}
+rootProject.name = 'villager-soldiers-fabric'

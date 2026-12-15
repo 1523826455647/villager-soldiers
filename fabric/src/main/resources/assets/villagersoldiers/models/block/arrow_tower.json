@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "up": "villagersoldiers:block/arrow_tower_top",
+    "down": "villagersoldiers:block/arrow_tower_bottom",
+    "north": "villagersoldiers:block/arrow_tower_front",
+    "south": "villagersoldiers:block/arrow_tower_back",
+    "east": "villagersoldiers:block/arrow_tower_side",
+    "west": "villagersoldiers:block/arrow_tower_side",
+    "particle": "villagersoldiers:block/arrow_tower_front"
+  }
+}

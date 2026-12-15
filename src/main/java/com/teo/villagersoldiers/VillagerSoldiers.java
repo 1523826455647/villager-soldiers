@@ -232,6 +232,7 @@ public class VillagerSoldiers {
                 com.teo.villagersoldiers.village.GarrisonHandler::onServerTick);
         MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onServerTick);
         MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onLivingHurt);
+        MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onEntityJoin);
         MinecraftForge.EVENT_BUS.addListener(WildMonsterSpawner::onServerTick);
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e) -> {
             InvasionManager.registerCommands(e.getDispatcher());

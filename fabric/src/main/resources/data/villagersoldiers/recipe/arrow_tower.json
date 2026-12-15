@@ -1,0 +1,1 @@
+{"type": "minecraft:crafting_shapeless", "ingredients": [{"item": "minecraft:dispenser"}, {"item": "minecraft:bow"}, {"item": "minecraft:oak_planks"}, {"item": "minecraft:oak_planks"}, {"item": "minecraft:oak_planks"}, {"item": "minecraft:oak_planks"}], "result": {"id": "villagersoldiers:arrow_tower", "count": 1}}

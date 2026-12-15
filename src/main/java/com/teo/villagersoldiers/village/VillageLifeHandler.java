@@ -11,7 +11,9 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
@@ -21,6 +23,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
@@ -54,6 +57,7 @@ public class VillageLifeHandler {
     }
     private static final Map<UUID, Militia> MILITIA = new ConcurrentHashMap<>();
     private static final float MILITIA_DAMAGE = 3.0f;
+    private static final int MILITIA_TICKS = 400; // 20s of fight-back, refreshed by further hits
 
     public static void onLivingHurt(LivingHurtEvent event) {
         if (event.getEntity().level().isClientSide) return;
@@ -62,13 +66,54 @@ public class VillageLifeHandler {
         if (attacker instanceof Player || attacker instanceof Villager
                 || attacker instanceof VillagerSoldierEntity) return;
         if (!(attacker instanceof Enemy)) return;
+        startMilitia(villager, attacker);
+    }
+
+    /** Villagers seen since startup, for the proactive militia scan. */
+    private static final java.util.Set<Villager> TRACKED_VILLAGERS =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    public static void onEntityJoin(EntityJoinLevelEvent event) {
+        if (!event.getLevel().isClientSide && event.getEntity() instanceof Villager villager)
+            TRACKED_VILLAGERS.add(villager);
+    }
+
+    private static void startMilitia(Villager villager, LivingEntity attacker) {
         Militia m = MILITIA.computeIfAbsent(villager.getUUID(), k -> new Militia());
         m.villager = villager;
         m.target = attacker;
-        m.ticksLeft = 400; // 20s of fight-back, refreshed by further hits
+        m.ticksLeft = MILITIA_TICKS;
         if (villager.getMainHandItem().isEmpty()) {
             villager.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_HOE));
             m.equippedHoe = true;
+        }
+    }
+
+    /**
+     * Proactive trigger: a hostile closing in on a villager (targeting it
+     * within 10 blocks, or any hostile within 6) starts the militia fight
+     * before the first hit lands. Waiting for the first hit alone lets the
+     * villager brain panic-flee at full speed, so the monster often never
+     * catches it and the hoe never swings (seen in Fabric server tests).
+     */
+    private static void scanMilitiaThreats() {
+        TRACKED_VILLAGERS.removeIf(v -> !v.isAlive());
+        for (Villager v : TRACKED_VILLAGERS) {
+            if (v.isBaby() || MILITIA.containsKey(v.getUUID())) continue;
+            if (v.getHealth() / v.getMaxHealth() < 0.30f) continue;
+            Mob threat = null;
+            double best = Double.MAX_VALUE;
+            for (Mob mob : v.level().getEntitiesOfClass(Mob.class,
+                    v.getBoundingBox().inflate(10),
+                    e -> e.isAlive() && e instanceof Enemy
+                            && !(e instanceof VillagerSoldierEntity))) {
+                double d = v.distanceToSqr(mob);
+                if ((mob.getTarget() == v || d < 36) && d < best) {
+                    best = d;
+                    threat = mob;
+                }
+            }
+            if (threat != null) startMilitia(v, threat);
         }
     }
 
@@ -91,10 +136,18 @@ public class VillageLifeHandler {
                 it.remove();
                 continue;
             }
+            // Suppress the villager brain's panic-flee while fighting back:
+            // otherwise PANIC walk targets override the militia navigation
+            // and the villager just runs away holding the hoe.
+            v.getBrain().eraseMemory(MemoryModuleType.HURT_BY);
+            v.getBrain().eraseMemory(MemoryModuleType.HURT_BY_ENTITY);
+            v.getBrain().eraseMemory(MemoryModuleType.NEAREST_HOSTILE);
+            v.getBrain().eraseMemory(MemoryModuleType.IS_PANICKING);
+            v.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
             v.getLookControl().setLookAt(t, 30.0f, 30.0f);
             double dist = v.distanceTo(t);
-            if (dist > 2.2) {
-                if (v.tickCount % 5 == 0) v.getNavigation().moveTo(t, 1.05);
+            if (dist > 2.6) {
+                v.getNavigation().moveTo(t, 1.15);
             } else {
                 v.getNavigation().stop();
                 if (--m.attackCd <= 0) {
@@ -240,6 +293,7 @@ public class VillageLifeHandler {
         if (event.phase != TickEvent.Phase.END) return;
         tickMilitia();
         if (++serverTicks % 20 == 0) {
+            scanMilitiaThreats();
             MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
             if (server != null) tickProduction(server);
         }

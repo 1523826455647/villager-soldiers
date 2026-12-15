@@ -1,0 +1,324 @@
+package com.teo.villagersoldiers;
+
+import com.teo.villagersoldiers.block.ArrowTowerBlock;
+import com.teo.villagersoldiers.block.ArrowTowerBlockEntity;
+import com.teo.villagersoldiers.block.BarracksBlock;
+import com.teo.villagersoldiers.block.BarracksBlockEntity;
+import com.teo.villagersoldiers.block.ChevalDeFriseBlock;
+import com.teo.villagersoldiers.block.ChevalDeFriseBlockEntity;
+import com.teo.villagersoldiers.block.SupplyCrateBlock;
+import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
+import com.teo.villagersoldiers.entity.PillagerFaction;
+import com.teo.villagersoldiers.entity.UndeadLegion;
+import com.teo.villagersoldiers.entity.VillagerSoldierEntity;
+import com.teo.villagersoldiers.item.WarBannerItem;
+import com.teo.villagersoldiers.menu.ArrowTowerMenu;
+import com.teo.villagersoldiers.menu.SoldierMenu;
+import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerType;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.flag.FeatureFlags;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Rarity;
+import net.minecraft.world.item.SpawnEggItem;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
+
+/**
+ * All registry objects for the Fabric 1.21.1 port (Mojang mappings).
+ * Fields are constructed here; {@link #register()} performs the actual
+ * registry insertion, default-attribute registration and creative-tab
+ * registration, and must be called first thing from the mod initializer.
+ * Sizes, egg colours and block properties are copied from the Forge v2.6.0
+ * registration code.
+ */
+public final class Reg {
+    public static final String MODID = "villagersoldiers";
+
+    private Reg() {
+    }
+
+    public static ResourceLocation id(String path) {
+        return ResourceLocation.fromNamespaceAndPath(MODID, path);
+    }
+
+    // ------------------------------------------------------------------
+    // Entities: villager soldiers (9 classes, all VillagerSoldierEntity)
+    // ------------------------------------------------------------------
+    private static EntityType<VillagerSoldierEntity> soldierType(String name, SoldierClass cls) {
+        return EntityType.Builder
+                .<VillagerSoldierEntity>of((type, level) -> new VillagerSoldierEntity(type, level, cls),
+                        MobCategory.CREATURE)
+                .sized(0.6f, 1.95f)
+                .clientTrackingRange(10)
+                .build(name);
+    }
+
+    public static final EntityType<VillagerSoldierEntity> SOLDIER = soldierType("soldier", SoldierClass.SOLDIER);
+    public static final EntityType<VillagerSoldierEntity> ARCHER = soldierType("archer", SoldierClass.ARCHER);
+    public static final EntityType<VillagerSoldierEntity> CAVALRY = soldierType("cavalry", SoldierClass.CAVALRY);
+    public static final EntityType<VillagerSoldierEntity> HEALER = soldierType("healer", SoldierClass.HEALER);
+    public static final EntityType<VillagerSoldierEntity> ELITE = soldierType("elite", SoldierClass.ELITE);
+    public static final EntityType<VillagerSoldierEntity> PATROL = soldierType("patrol", SoldierClass.PATROL);
+    public static final EntityType<VillagerSoldierEntity> KNIGHT = soldierType("knight", SoldierClass.KNIGHT);
+    public static final EntityType<VillagerSoldierEntity> AMMO_RUNNER = soldierType("ammo_runner", SoldierClass.AMMO_RUNNER);
+    public static final EntityType<VillagerSoldierEntity> CROSSBOWMAN = soldierType("crossbowman", SoldierClass.CROSSBOWMAN);
+
+    // ------------------------------------------------------------------
+    // Entities: undead legion + pillager captain (monsters)
+    // ------------------------------------------------------------------
+    private static <T extends Mob> EntityType<T> monsterType(EntityType.EntityFactory<T> factory,
+                                                             float width, float height, String name) {
+        return EntityType.Builder.of(factory, MobCategory.MONSTER)
+                .sized(width, height)
+                .clientTrackingRange(10)
+                .build(name);
+    }
+
+    public static final EntityType<UndeadLegion.ZombieInfantry> ZOMBIE_INFANTRY =
+            Reg.<UndeadLegion.ZombieInfantry>monsterType(UndeadLegion.ZombieInfantry::new, 0.6f, 1.95f, "zombie_infantry");
+    public static final EntityType<UndeadLegion.SkeletonCrossbowman> SKELETON_CROSSBOWMAN =
+            Reg.<UndeadLegion.SkeletonCrossbowman>monsterType(UndeadLegion.SkeletonCrossbowman::new, 0.6f, 1.99f, "skeleton_crossbowman");
+    public static final EntityType<UndeadLegion.WitchPriest> WITCH_PRIEST =
+            Reg.<UndeadLegion.WitchPriest>monsterType(UndeadLegion.WitchPriest::new, 0.6f, 1.95f, "witch_priest");
+    public static final EntityType<UndeadLegion.CreeperBomber> CREEPER_BOMBER =
+            Reg.<UndeadLegion.CreeperBomber>monsterType(UndeadLegion.CreeperBomber::new, 0.6f, 1.7f, "creeper_bomber");
+    public static final EntityType<UndeadLegion.SkeletonRider> SKELETON_RIDER =
+            Reg.<UndeadLegion.SkeletonRider>monsterType(UndeadLegion.SkeletonRider::new, 0.6f, 1.99f, "skeleton_rider");
+    public static final EntityType<UndeadLegion.SpiderScout> SPIDER_SCOUT =
+            Reg.<UndeadLegion.SpiderScout>monsterType(UndeadLegion.SpiderScout::new, 1.4f, 0.9f, "spider_scout");
+    public static final EntityType<UndeadLegion.ZombieElite> ZOMBIE_ELITE =
+            Reg.<UndeadLegion.ZombieElite>monsterType(UndeadLegion.ZombieElite::new, 0.6f, 1.95f, "zombie_elite");
+    // Forge size (0.84 x 2.79); interface contract says approx. 0.72 x 2.8.
+    public static final EntityType<UndeadLegion.LichKing> LICH_KING =
+            Reg.<UndeadLegion.LichKing>monsterType(UndeadLegion.LichKing::new, 0.84f, 2.79f, "lich_king");
+    public static final EntityType<PillagerFaction.PillagerCaptain> PILLAGER_CAPTAIN =
+            Reg.<PillagerFaction.PillagerCaptain>monsterType(PillagerFaction.PillagerCaptain::new, 0.6f, 1.95f, "pillager_captain");
+
+    // ------------------------------------------------------------------
+    // Blocks + block items
+    // ------------------------------------------------------------------
+    public static final SupplyCrateBlock SUPPLY_CRATE = new SupplyCrateBlock(
+            BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(2.0f).sound(SoundType.WOOD));
+    public static final Item SUPPLY_CRATE_ITEM = new BlockItem(SUPPLY_CRATE, new Item.Properties());
+
+    public static final BarracksBlock BARRACKS = new BarracksBlock(
+            BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(2.5f).sound(SoundType.WOOD));
+    public static final Item BARRACKS_ITEM = new BlockItem(BARRACKS, new Item.Properties());
+
+    public static final ArrowTowerBlock ARROW_TOWER = new ArrowTowerBlock(
+            BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(3.0f).sound(SoundType.WOOD));
+    public static final Item ARROW_TOWER_ITEM = new BlockItem(ARROW_TOWER, new Item.Properties());
+
+    // Contract: ChevalDeFriseBlock(boolean iron); the block defines its own
+    // properties (Forge: wood strength 2.0 / iron 3.5, noOcclusion).
+    public static final ChevalDeFriseBlock CHEVAL = new ChevalDeFriseBlock(false);
+    public static final Item CHEVAL_ITEM = new BlockItem(CHEVAL, new Item.Properties());
+    public static final ChevalDeFriseBlock IRON_CHEVAL = new ChevalDeFriseBlock(true);
+    public static final Item IRON_CHEVAL_ITEM = new BlockItem(IRON_CHEVAL, new Item.Properties());
+
+    // ------------------------------------------------------------------
+    // Block entities
+    // ------------------------------------------------------------------
+    public static final BlockEntityType<SupplyCrateBlockEntity> SUPPLY_CRATE_BE =
+            BlockEntityType.Builder.of(SupplyCrateBlockEntity::new, SUPPLY_CRATE).build(null);
+    public static final BlockEntityType<BarracksBlockEntity> BARRACKS_BE =
+            BlockEntityType.Builder.of(BarracksBlockEntity::new, BARRACKS).build(null);
+    public static final BlockEntityType<ArrowTowerBlockEntity> ARROW_TOWER_BE =
+            BlockEntityType.Builder.of(ArrowTowerBlockEntity::new, ARROW_TOWER).build(null);
+    public static final BlockEntityType<ChevalDeFriseBlockEntity> CHEVAL_BE =
+            BlockEntityType.Builder.of(ChevalDeFriseBlockEntity::new, CHEVAL, IRON_CHEVAL).build(null);
+
+    // ------------------------------------------------------------------
+    // Spawn eggs (colours copied from Forge) + misc items
+    // ------------------------------------------------------------------
+    private static Item egg(EntityType<? extends Mob> type, int background, int highlight) {
+        return new SpawnEggItem(type, background, highlight, new Item.Properties());
+    }
+
+    public static final Item SOLDIER_EGG = egg(SOLDIER, 0x5B4A2F, 0xC0C0C0);
+    public static final Item ARCHER_EGG = egg(ARCHER, 0x3F5A2F, 0x8B5A2B);
+    public static final Item CAVALRY_EGG = egg(CAVALRY, 0x4A2F5B, 0xC0C0C0);
+    public static final Item HEALER_EGG = egg(HEALER, 0xE8E0C8, 0xD4AF37);
+    public static final Item ELITE_EGG = egg(ELITE, 0x4AEDD9, 0xD4AF37);
+    public static final Item PATROL_EGG = egg(PATROL, 0x2F5D8A, 0xC0C0C0);
+    public static final Item KNIGHT_EGG = egg(KNIGHT, 0x2A2A32, 0xD4AF37);
+    public static final Item AMMO_RUNNER_EGG = egg(AMMO_RUNNER, 0x8A6B3A, 0xE8E0C8);
+    public static final Item CROSSBOWMAN_EGG = egg(CROSSBOWMAN, 0x5A3A2A, 0xC0392B);
+    public static final Item ZOMBIE_INFANTRY_EGG = egg(ZOMBIE_INFANTRY, 0x2E4A2E, 0x8A8A8A);
+    public static final Item SKELETON_CROSSBOWMAN_EGG = egg(SKELETON_CROSSBOWMAN, 0xC8C8C8, 0x3A3A3A);
+    public static final Item WITCH_PRIEST_EGG = egg(WITCH_PRIEST, 0x3B2A4A, 0x7A4A9A);
+    public static final Item CREEPER_BOMBER_EGG = egg(CREEPER_BOMBER, 0x3A6B2A, 0xC0392B);
+    public static final Item SKELETON_RIDER_EGG = egg(SKELETON_RIDER, 0xC8C8C8, 0x2A2A32);
+    public static final Item SPIDER_SCOUT_EGG = egg(SPIDER_SCOUT, 0x2A1A3A, 0xC0392B);
+    public static final Item ZOMBIE_ELITE_EGG = egg(ZOMBIE_ELITE, 0x2E4A2E, 0x4AEDD9);
+    public static final Item LICH_KING_EGG = egg(LICH_KING, 0x1A1A22, 0xD4AF37);
+    public static final Item PILLAGER_CAPTAIN_EGG = egg(PILLAGER_CAPTAIN, 0x4A4A4A, 0x8A2A2A);
+
+    public static final Item UNDEAD_CORE = new Item(new Item.Properties().rarity(Rarity.RARE));
+    public static final Item XP_CRYSTAL = new Item(new Item.Properties().rarity(Rarity.UNCOMMON));
+    public static final WarBannerItem WAR_BANNER = new WarBannerItem(new Item.Properties().stacksTo(1));
+
+    // ------------------------------------------------------------------
+    // Menus
+    // ------------------------------------------------------------------
+    /** Client factory receives the soldier entity id (Integer) as opening data. */
+    public static final ExtendedScreenHandlerType<SoldierMenu, Integer> SOLDIER_MENU =
+            new ExtendedScreenHandlerType<>(SoldierMenu::new, ByteBufCodecs.VAR_INT);
+    public static final MenuType<ArrowTowerMenu> ARROW_TOWER_MENU =
+            new MenuType<>(ArrowTowerMenu::new, FeatureFlags.DEFAULT_FLAGS);
+
+    /** Creative tab; assigned in {@link #register()}. */
+    public static CreativeModeTab TAB;
+
+    private static boolean registered;
+
+    private static <T> void reg(Registry<T> registry, String name, T value) {
+        Registry.register(registry, id(name), value);
+    }
+
+    public static void register() {
+        if (registered) {
+            return;
+        }
+        registered = true;
+
+        // Entities
+        reg(BuiltInRegistries.ENTITY_TYPE, "soldier", SOLDIER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "archer", ARCHER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "cavalry", CAVALRY);
+        reg(BuiltInRegistries.ENTITY_TYPE, "healer", HEALER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "elite", ELITE);
+        reg(BuiltInRegistries.ENTITY_TYPE, "patrol", PATROL);
+        reg(BuiltInRegistries.ENTITY_TYPE, "knight", KNIGHT);
+        reg(BuiltInRegistries.ENTITY_TYPE, "ammo_runner", AMMO_RUNNER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "crossbowman", CROSSBOWMAN);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_infantry", ZOMBIE_INFANTRY);
+        reg(BuiltInRegistries.ENTITY_TYPE, "skeleton_crossbowman", SKELETON_CROSSBOWMAN);
+        reg(BuiltInRegistries.ENTITY_TYPE, "witch_priest", WITCH_PRIEST);
+        reg(BuiltInRegistries.ENTITY_TYPE, "creeper_bomber", CREEPER_BOMBER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "skeleton_rider", SKELETON_RIDER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "spider_scout", SPIDER_SCOUT);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_elite", ZOMBIE_ELITE);
+        reg(BuiltInRegistries.ENTITY_TYPE, "lich_king", LICH_KING);
+        reg(BuiltInRegistries.ENTITY_TYPE, "pillager_captain", PILLAGER_CAPTAIN);
+
+        // Blocks
+        reg(BuiltInRegistries.BLOCK, "supply_crate", SUPPLY_CRATE);
+        reg(BuiltInRegistries.BLOCK, "barracks", BARRACKS);
+        reg(BuiltInRegistries.BLOCK, "arrow_tower", ARROW_TOWER);
+        reg(BuiltInRegistries.BLOCK, "cheval_de_frise", CHEVAL);
+        reg(BuiltInRegistries.BLOCK, "iron_cheval_de_frise", IRON_CHEVAL);
+
+        // Block entities
+        reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "supply_crate", SUPPLY_CRATE_BE);
+        reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "barracks", BARRACKS_BE);
+        reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "arrow_tower", ARROW_TOWER_BE);
+        reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "cheval_de_frise", CHEVAL_BE);
+
+        // Items: block items share the block id
+        reg(BuiltInRegistries.ITEM, "supply_crate", SUPPLY_CRATE_ITEM);
+        reg(BuiltInRegistries.ITEM, "barracks", BARRACKS_ITEM);
+        reg(BuiltInRegistries.ITEM, "arrow_tower", ARROW_TOWER_ITEM);
+        reg(BuiltInRegistries.ITEM, "cheval_de_frise", CHEVAL_ITEM);
+        reg(BuiltInRegistries.ITEM, "iron_cheval_de_frise", IRON_CHEVAL_ITEM);
+        // Items: spawn eggs
+        reg(BuiltInRegistries.ITEM, "soldier_spawn_egg", SOLDIER_EGG);
+        reg(BuiltInRegistries.ITEM, "archer_spawn_egg", ARCHER_EGG);
+        reg(BuiltInRegistries.ITEM, "cavalry_spawn_egg", CAVALRY_EGG);
+        reg(BuiltInRegistries.ITEM, "healer_spawn_egg", HEALER_EGG);
+        reg(BuiltInRegistries.ITEM, "elite_spawn_egg", ELITE_EGG);
+        reg(BuiltInRegistries.ITEM, "patrol_spawn_egg", PATROL_EGG);
+        reg(BuiltInRegistries.ITEM, "knight_spawn_egg", KNIGHT_EGG);
+        reg(BuiltInRegistries.ITEM, "ammo_runner_spawn_egg", AMMO_RUNNER_EGG);
+        reg(BuiltInRegistries.ITEM, "crossbowman_spawn_egg", CROSSBOWMAN_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_infantry_spawn_egg", ZOMBIE_INFANTRY_EGG);
+        reg(BuiltInRegistries.ITEM, "skeleton_crossbowman_spawn_egg", SKELETON_CROSSBOWMAN_EGG);
+        reg(BuiltInRegistries.ITEM, "witch_priest_spawn_egg", WITCH_PRIEST_EGG);
+        reg(BuiltInRegistries.ITEM, "creeper_bomber_spawn_egg", CREEPER_BOMBER_EGG);
+        reg(BuiltInRegistries.ITEM, "skeleton_rider_spawn_egg", SKELETON_RIDER_EGG);
+        reg(BuiltInRegistries.ITEM, "spider_scout_spawn_egg", SPIDER_SCOUT_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_elite_spawn_egg", ZOMBIE_ELITE_EGG);
+        reg(BuiltInRegistries.ITEM, "lich_king_spawn_egg", LICH_KING_EGG);
+        reg(BuiltInRegistries.ITEM, "pillager_captain_spawn_egg", PILLAGER_CAPTAIN_EGG);
+        // Items: misc
+        reg(BuiltInRegistries.ITEM, "undead_core", UNDEAD_CORE);
+        reg(BuiltInRegistries.ITEM, "xp_crystal", XP_CRYSTAL);
+        reg(BuiltInRegistries.ITEM, "war_banner", WAR_BANNER);
+
+        // Menus
+        reg(BuiltInRegistries.MENU, "soldier_menu", SOLDIER_MENU);
+        reg(BuiltInRegistries.MENU, "arrow_tower_menu", ARROW_TOWER_MENU);
+
+        // Default attributes for every entity. The 9 soldier types share
+        // VillagerSoldierEntity.createAttributes(); per-class base values are
+        // applied by the entity itself.
+        FabricDefaultAttributeRegistry.register(SOLDIER, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(ARCHER, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(CAVALRY, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(HEALER, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(ELITE, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(PATROL, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(KNIGHT, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(AMMO_RUNNER, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(CROSSBOWMAN, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_INFANTRY, UndeadLegion.ZombieInfantry.createAttributes());
+        FabricDefaultAttributeRegistry.register(SKELETON_CROSSBOWMAN, UndeadLegion.SkeletonCrossbowman.createAttributes());
+        FabricDefaultAttributeRegistry.register(WITCH_PRIEST, UndeadLegion.WitchPriest.createAttributes());
+        FabricDefaultAttributeRegistry.register(CREEPER_BOMBER, UndeadLegion.CreeperBomber.createAttributes());
+        FabricDefaultAttributeRegistry.register(SKELETON_RIDER, UndeadLegion.SkeletonRider.createAttributes());
+        FabricDefaultAttributeRegistry.register(SPIDER_SCOUT, UndeadLegion.SpiderScout.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_ELITE, UndeadLegion.ZombieElite.createAttributes());
+        FabricDefaultAttributeRegistry.register(LICH_KING, UndeadLegion.LichKing.createAttributes());
+        FabricDefaultAttributeRegistry.register(PILLAGER_CAPTAIN, PillagerFaction.PillagerCaptain.createAttributes());
+
+        // Creative tab (id villagersoldiers:villagersoldiers per contract)
+        TAB = FabricItemGroup.builder()
+                .icon(() -> new ItemStack(SOLDIER_EGG))
+                .title(Component.translatable("itemGroup.villagersoldiers"))
+                .displayItems((params, output) -> {
+                    output.accept(SOLDIER_EGG);
+                    output.accept(ARCHER_EGG);
+                    output.accept(CAVALRY_EGG);
+                    output.accept(HEALER_EGG);
+                    output.accept(ELITE_EGG);
+                    output.accept(PATROL_EGG);
+                    output.accept(KNIGHT_EGG);
+                    output.accept(AMMO_RUNNER_EGG);
+                    output.accept(CROSSBOWMAN_EGG);
+                    output.accept(SUPPLY_CRATE_ITEM);
+                    output.accept(BARRACKS_ITEM);
+                    output.accept(ARROW_TOWER_ITEM);
+                    output.accept(CHEVAL_ITEM);
+                    output.accept(IRON_CHEVAL_ITEM);
+                    output.accept(ZOMBIE_INFANTRY_EGG);
+                    output.accept(SKELETON_CROSSBOWMAN_EGG);
+                    output.accept(WITCH_PRIEST_EGG);
+                    output.accept(CREEPER_BOMBER_EGG);
+                    output.accept(SKELETON_RIDER_EGG);
+                    output.accept(SPIDER_SCOUT_EGG);
+                    output.accept(ZOMBIE_ELITE_EGG);
+                    output.accept(LICH_KING_EGG);
+                    output.accept(PILLAGER_CAPTAIN_EGG);
+                    output.accept(UNDEAD_CORE);
+                    output.accept(XP_CRYSTAL);
+                    output.accept(WAR_BANNER);
+                })
+                .build();
+        reg(BuiltInRegistries.CREATIVE_MODE_TAB, "villagersoldiers", TAB);
+    }
+}

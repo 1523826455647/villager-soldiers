@@ -1,0 +1,330 @@
+package com.teo.villagersoldiers.village;
+
+import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
+import com.teo.villagersoldiers.entity.VillagerSoldierEntity;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Village life systems (Fabric port of the Forge VillageLifeHandler):
+ * 1) Militia: an adult villager attacked by a hostile mob grabs an iron
+ *    hoe and fights back (low damage, buys time until soldiers arrive).
+ *    Trading and profession behaviour are untouched; players / villagers /
+ *    soldiers are never retaliated against, and a badly hurt villager
+ *    (below 30% health) stops fighting and flees instead.
+ * 2) Production: farmer / weaponsmith / toolsmith / armorer villagers near a
+ *    supply crate periodically produce goods into the nearest crate within
+ *    32 blocks. Output is paced by in-game time (per-day rates) and scales
+ *    with villager level; production only happens during the day and a full
+ *    crate pauses it (retried later).
+ *
+ * Fabric has no Forge-style per-entity persistent data, so production state
+ * (next production game time + cycle counter) is kept in a static map keyed
+ * by villager UUID. It is in-memory only: a server restart resets timers and
+ * rotation cycles, which only shifts production phase, never loses goods.
+ */
+public final class VillageLifeHandler {
+
+    private VillageLifeHandler() {
+    }
+
+    /** Registers the damage hook (militia trigger) and the server tick driver. */
+    public static void register() {
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (amount > 0) onVillagerHurt(entity, source.getEntity());
+            return true; // never block the damage itself
+        });
+        ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+            if (entity instanceof Villager villager) TRACKED_VILLAGERS.add(villager);
+        });
+        ServerTickEvents.END_SERVER_TICK.register(VillageLifeHandler::onServerTick);
+    }
+
+    // ---------------- Militia ----------------
+    private static class Militia {
+        Villager villager;
+        LivingEntity target;
+        int ticksLeft;
+        int attackCd;
+        boolean equippedHoe;
+    }
+
+    private static final Map<UUID, Militia> MILITIA = new ConcurrentHashMap<>();
+    private static final float MILITIA_DAMAGE = 3.0f;
+    private static final int MILITIA_TICKS = 400; // 20s of fight-back, refreshed by further hits
+
+    private static void onVillagerHurt(LivingEntity hurt, Entity attackerEntity) {
+        if (hurt.level().isClientSide) return;
+        if (!(hurt instanceof Villager villager) || villager.isBaby()) return;
+        if (!(attackerEntity instanceof LivingEntity attacker)) return;
+        if (attacker instanceof Player || attacker instanceof Villager
+                || attacker instanceof VillagerSoldierEntity) return;
+        if (!(attacker instanceof Enemy)) return;
+        startMilitia(villager, attacker);
+    }
+
+    /** Villagers seen since startup, for the proactive militia scan. */
+    private static final java.util.Set<Villager> TRACKED_VILLAGERS =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    private static void startMilitia(Villager villager, LivingEntity attacker) {
+        Militia m = MILITIA.computeIfAbsent(villager.getUUID(), k -> new Militia());
+        m.villager = villager;
+        m.target = attacker;
+        m.ticksLeft = MILITIA_TICKS;
+        if (villager.getMainHandItem().isEmpty()) {
+            villager.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_HOE));
+            m.equippedHoe = true;
+        }
+    }
+
+    /**
+     * Proactive trigger: a hostile closing in on a villager (targeting it
+     * within 10 blocks, or any hostile within 6) starts the militia fight
+     * before the first hit lands. Waiting for the first hit alone lets the
+     * villager brain panic-flee at full speed, so the monster often never
+     * catches it and the hoe never swings (seen in Fabric server tests).
+     */
+    private static void scanMilitiaThreats() {
+        TRACKED_VILLAGERS.removeIf(v -> !v.isAlive());
+        for (Villager v : TRACKED_VILLAGERS) {
+            if (v.isBaby() || MILITIA.containsKey(v.getUUID())) continue;
+            if (v.getHealth() / v.getMaxHealth() < 0.30f) continue;
+            Mob threat = null;
+            double best = Double.MAX_VALUE;
+            for (Mob mob : v.level().getEntitiesOfClass(Mob.class,
+                    v.getBoundingBox().inflate(10),
+                    e -> e.isAlive() && e instanceof Enemy
+                            && !(e instanceof VillagerSoldierEntity))) {
+                double d = v.distanceToSqr(mob);
+                if ((mob.getTarget() == v || d < 36) && d < best) {
+                    best = d;
+                    threat = mob;
+                }
+            }
+            if (threat != null) startMilitia(v, threat);
+        }
+    }
+
+    private static void endMilitia(Militia m) {
+        // put the hoe away again (only if it is still the one we handed out)
+        if (m.equippedHoe && m.villager.getMainHandItem().is(Items.IRON_HOE))
+            m.villager.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+    }
+
+    private static void tickMilitia() {
+        Iterator<Militia> it = MILITIA.values().iterator();
+        while (it.hasNext()) {
+            Militia m = it.next();
+            Villager v = m.villager;
+            LivingEntity t = m.target;
+            boolean done = v == null || !v.isAlive() || t == null || !t.isAlive()
+                    || --m.ticksLeft <= 0 || v.distanceToSqr(t) > 32 * 32
+                    || v.getHealth() / v.getMaxHealth() < 0.30f; // badly hurt: flee instead
+            if (done) {
+                if (v != null && v.isAlive()) endMilitia(m);
+                it.remove();
+                continue;
+            }
+            // Suppress the villager brain's panic-flee while fighting back:
+            // otherwise PANIC walk targets override the militia navigation
+            // and the villager just runs away holding the hoe.
+            v.getBrain().eraseMemory(MemoryModuleType.HURT_BY);
+            v.getBrain().eraseMemory(MemoryModuleType.HURT_BY_ENTITY);
+            v.getBrain().eraseMemory(MemoryModuleType.NEAREST_HOSTILE);
+            v.getBrain().eraseMemory(MemoryModuleType.IS_PANICKING);
+            v.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+            v.getLookControl().setLookAt(t, 30.0f, 30.0f);
+            double dist = v.distanceTo(t);
+            if (dist > 2.6) {
+                v.getNavigation().moveTo(t, 1.15);
+            } else {
+                v.getNavigation().stop();
+                if (--m.attackCd <= 0) {
+                    m.attackCd = 20; // one swing per second
+                    v.swing(InteractionHand.MAIN_HAND);
+                    t.hurt(v.damageSources().mobAttack(v), MILITIA_DAMAGE);
+                    Vec3 dir = t.position().subtract(v.position());
+                    if (dir.lengthSqr() > 0.01) {
+                        dir = dir.normalize().scale(0.35);
+                        t.push(dir.x, 0.2, dir.z);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------- Production ----------------
+    /** Per-villager production state: [0] = next production game time, [1] = cycle counter. */
+    private static final Map<UUID, long[]> PROD_STATE = new ConcurrentHashMap<>();
+
+    private static int productionInterval(VillagerProfession prof) {
+        if (prof == VillagerProfession.FARMER) return 3000;       // ~8 cycles/day
+        if (prof == VillagerProfession.WEAPONSMITH) return 6000;  // 4 cycles/day
+        if (prof == VillagerProfession.TOOLSMITH) return 9000;    // ~2.6 cycles/day
+        if (prof == VillagerProfession.ARMORER) return 12000;     // 2 cycles/day
+        return -1;
+    }
+
+    private static List<ItemStack> produce(VillagerProfession prof, int level, long cycle) {
+        List<ItemStack> out = new ArrayList<>();
+        if (prof == VillagerProfession.FARMER) {
+            int amount = level >= 5 ? 3 : level >= 3 ? 2 : 1;    // 8-24 bread/day
+            out.add(new ItemStack(Items.BREAD, amount));
+        } else if (prof == VillagerProfession.WEAPONSMITH) {
+            if (cycle % 4 == 3) out.add(new ItemStack(Items.IRON_SWORD)); // 1 sword/day
+            else out.add(new ItemStack(Items.ARROW, 4 + 2 * level));      // arrows otherwise
+        } else if (prof == VillagerProfession.TOOLSMITH) {
+            ItemStack[] rotation = {new ItemStack(Items.IRON_AXE),
+                    new ItemStack(Items.SHIELD), new ItemStack(Items.IRON_PICKAXE)};
+            out.add(rotation[(int) Math.floorMod(cycle, rotation.length)]);
+        } else if (prof == VillagerProfession.ARMORER) {
+            ItemStack[] rotation = {new ItemStack(Items.IRON_HELMET),
+                    new ItemStack(Items.IRON_CHESTPLATE), new ItemStack(Items.IRON_LEGGINGS),
+                    new ItemStack(Items.IRON_BOOTS)};
+            out.add(rotation[(int) Math.floorMod(cycle, rotation.length)]);
+        }
+        return out;
+    }
+
+    private static boolean canFit(SupplyCrateBlockEntity crate, List<ItemStack> stacks) {
+        // simulate insertion on copies of the crate contents
+        List<ItemStack> sim = new ArrayList<>();
+        for (int i = 0; i < crate.getContainerSize(); i++) sim.add(crate.getItem(i).copy());
+        for (ItemStack stack : stacks) {
+            int remaining = stack.getCount();
+            for (ItemStack slot : sim) {
+                if (remaining <= 0) break;
+                if (!slot.isEmpty() && ItemStack.isSameItemSameComponents(slot, stack)
+                        && slot.getCount() < slot.getMaxStackSize()) {
+                    int add = Math.min(remaining, slot.getMaxStackSize() - slot.getCount());
+                    slot.grow(add);
+                    remaining -= add;
+                }
+            }
+            for (int i = 0; i < sim.size() && remaining > 0; i++) {
+                if (sim.get(i).isEmpty()) {
+                    int add = Math.min(remaining, stack.getMaxStackSize());
+                    sim.set(i, stack.copyWithCount(add));
+                    remaining -= add;
+                }
+            }
+            if (remaining > 0) return false;
+        }
+        return true;
+    }
+
+    private static void insert(SupplyCrateBlockEntity crate, List<ItemStack> stacks) {
+        for (ItemStack stack : stacks) {
+            int remaining = stack.getCount();
+            for (int i = 0; i < crate.getContainerSize() && remaining > 0; i++) {
+                ItemStack slot = crate.getItem(i);
+                if (!slot.isEmpty() && ItemStack.isSameItemSameComponents(slot, stack)
+                        && slot.getCount() < slot.getMaxStackSize()) {
+                    int add = Math.min(remaining, slot.getMaxStackSize() - slot.getCount());
+                    slot.grow(add);
+                    remaining -= add;
+                }
+            }
+            for (int i = 0; i < crate.getContainerSize() && remaining > 0; i++) {
+                if (crate.getItem(i).isEmpty()) {
+                    int add = Math.min(remaining, stack.getMaxStackSize());
+                    crate.setItem(i, stack.copyWithCount(add));
+                    remaining -= add;
+                }
+            }
+        }
+        crate.setChanged();
+    }
+
+    private static void tickProduction(MinecraftServer server) {
+        for (GlobalPos gp : SupplyCrateBlockEntity.REGISTRY) {
+            ServerLevel level = server.getLevel(gp.dimension());
+            if (level == null) continue;
+            BlockPos cratePos = gp.pos();
+            if (!(level.getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity crate)) continue;
+            Vec3 center = Vec3.atCenterOf(cratePos);
+            List<Villager> villagers = level.getEntitiesOfClass(Villager.class,
+                    new AABB(cratePos).inflate(32),
+                    v -> v.isAlive() && !v.isBaby()
+                            && productionInterval(v.getVillagerData().getProfession()) > 0);
+            for (Villager v : villagers) {
+                // only the nearest crate (same dimension) gets this villager's output
+                boolean nearest = true;
+                for (GlobalPos other : SupplyCrateBlockEntity.REGISTRY) {
+                    if (other.equals(gp) || !other.dimension().equals(gp.dimension())) continue;
+                    if (v.distanceToSqr(Vec3.atCenterOf(other.pos())) < v.distanceToSqr(center)) {
+                        nearest = false;
+                        break;
+                    }
+                }
+                if (!nearest) continue;
+                VillagerProfession prof = v.getVillagerData().getProfession();
+                int interval = productionInterval(prof);
+                long now = level.getGameTime();
+                long[] state = PROD_STATE.get(v.getUUID());
+                if (state == null) {
+                    // first sighting: stagger the first cycle by half an interval
+                    PROD_STATE.put(v.getUUID(), new long[]{now + interval / 2, 0});
+                    continue;
+                }
+                if (now < state[0]) continue;
+                if (!level.isDay()) { // work during the day only
+                    state[0] = now + 400;
+                    continue;
+                }
+                List<ItemStack> goods = produce(prof, v.getVillagerData().getLevel(), state[1]);
+                if (!canFit(crate, goods)) { // crate full: pause, retry later
+                    state[0] = now + 600;
+                    continue;
+                }
+                insert(crate, goods);
+                state[1]++; // advance rotation cycle
+                state[0] = now + interval;
+                level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                        v.getX(), v.getY() + 1.8, v.getZ(), 6, 0.3, 0.3, 0.3, 0.02);
+                level.playSound(null, cratePos, SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.5f, 1.2f);
+            }
+        }
+    }
+
+    // ---------------- Tick driver ----------------
+    private static int serverTicks = 0;
+
+    private static void onServerTick(MinecraftServer server) {
+        tickMilitia();
+        if (++serverTicks % 20 == 0) {
+            scanMilitiaThreats();
+            tickProduction(server);
+        }
+    }
+}

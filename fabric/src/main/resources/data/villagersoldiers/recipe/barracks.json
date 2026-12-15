@@ -1,0 +1,1 @@
+{"type": "minecraft:crafting_shapeless", "ingredients": [{"item": "minecraft:oak_planks"}, {"item": "minecraft:oak_planks"}, {"item": "minecraft:oak_planks"}, {"item": "minecraft:oak_planks"}, {"tag": "minecraft:beds"}, {"item": "minecraft:iron_sword"}, {"item": "minecraft:torch"}], "result": {"id": "villagersoldiers:barracks", "count": 1}}

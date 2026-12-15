@@ -1,0 +1,121 @@
+package com.teo.villagersoldiers.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.teo.villagersoldiers.Reg;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.client.renderer.entity.CreeperRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.PillagerRenderer;
+import net.minecraft.client.renderer.entity.SkeletonRenderer;
+import net.minecraft.client.renderer.entity.SpiderRenderer;
+import net.minecraft.client.renderer.entity.WitchRenderer;
+import net.minecraft.client.renderer.entity.WitherSkeletonRenderer;
+import net.minecraft.client.renderer.entity.ZombieRenderer;
+import net.minecraft.client.renderer.entity.ZombieVillagerRenderer;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.monster.AbstractSkeleton;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.entity.monster.Witch;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.ZombieVillager;
+
+/**
+ * Client entrypoint: entity renderers for every registered entity type plus
+ * the two menu screens.
+ *
+ * Soldiers share SoldierRenderer (texture by class). Undead reuse the vanilla
+ * renderer of their base mob with a custom texture from textures/entity/.
+ * The pillager captain keeps the vanilla pillager texture (it reads via its
+ * banner helmet, iron armor, axe and nameplate). The lich king is scaled up.
+ */
+public class ClientInit implements ClientModInitializer {
+
+    @Override
+    public void onInitializeClient() {
+        // Soldiers (9 classes, one renderer, texture by soldierClass).
+        EntityRendererRegistry.register(Reg.SOLDIER, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.ARCHER, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.CAVALRY, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.HEALER, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.ELITE, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.PATROL, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.KNIGHT, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.AMMO_RUNNER, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.CROSSBOWMAN, SoldierRenderer::new);
+
+        // Undead legion (vanilla base renderer + custom texture).
+        EntityRendererRegistry.register(Reg.ZOMBIE_INFANTRY, ZombieInfantryRenderer::new);
+        EntityRendererRegistry.register(Reg.SKELETON_CROSSBOWMAN, SkeletonCrossbowmanRenderer::new);
+        EntityRendererRegistry.register(Reg.WITCH_PRIEST, WitchPriestRenderer::new);
+        EntityRendererRegistry.register(Reg.CREEPER_BOMBER, CreeperBomberRenderer::new);
+        EntityRendererRegistry.register(Reg.SKELETON_RIDER, SkeletonRiderRenderer::new);
+        EntityRendererRegistry.register(Reg.SPIDER_SCOUT, SpiderScoutRenderer::new);
+        EntityRendererRegistry.register(Reg.ZOMBIE_ELITE, ZombieEliteRenderer::new);
+        EntityRendererRegistry.register(Reg.LICH_KING, LichKingRenderer::new);
+
+        // Pillager captain: vanilla pillager renderer/texture.
+        EntityRendererRegistry.register(Reg.PILLAGER_CAPTAIN, PillagerRenderer::new);
+
+        // Menu screens.
+        MenuScreens.register(Reg.SOLDIER_MENU, SoldierScreen::new);
+        MenuScreens.register(Reg.ARROW_TOWER_MENU, ArrowTowerScreen::new);
+    }
+
+    private static ResourceLocation tex(String name) {
+        return Reg.id("textures/entity/" + name + ".png");
+    }
+
+    static class ZombieInfantryRenderer extends ZombieRenderer {
+        private static final ResourceLocation TEX = tex("zombie_infantry");
+        ZombieInfantryRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(Zombie entity) { return TEX; }
+    }
+
+    static class SkeletonCrossbowmanRenderer extends SkeletonRenderer {
+        private static final ResourceLocation TEX = tex("skeleton_crossbowman");
+        SkeletonCrossbowmanRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.AbstractSkeleton entity) { return TEX; }
+    }
+
+    static class WitchPriestRenderer extends WitchRenderer {
+        private static final ResourceLocation TEX = tex("witch_priest");
+        WitchPriestRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(Witch entity) { return TEX; }
+    }
+
+    static class CreeperBomberRenderer extends CreeperRenderer {
+        private static final ResourceLocation TEX = tex("creeper_bomber");
+        CreeperBomberRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(Creeper entity) { return TEX; }
+    }
+
+    static class SkeletonRiderRenderer extends SkeletonRenderer {
+        private static final ResourceLocation TEX = tex("skeleton_rider");
+        SkeletonRiderRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.AbstractSkeleton entity) { return TEX; }
+    }
+
+    static class SpiderScoutRenderer extends SpiderRenderer {
+        private static final ResourceLocation TEX = tex("spider_scout");
+        SpiderScoutRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(Spider entity) { return TEX; }
+    }
+
+    static class ZombieEliteRenderer extends ZombieVillagerRenderer {
+        private static final ResourceLocation TEX = tex("zombie_elite");
+        ZombieEliteRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(ZombieVillager entity) { return TEX; }
+    }
+
+    static class LichKingRenderer extends WitherSkeletonRenderer {
+        private static final ResourceLocation TEX = tex("lich_king");
+        LichKingRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.WitherSkeleton entity) { return TEX; }
+        @Override protected void scale(net.minecraft.world.entity.monster.WitherSkeleton entity, PoseStack poseStack, float partialTick) {
+            poseStack.scale(1.4f, 1.4f, 1.4f);
+        }
+    }
+}
