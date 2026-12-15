@@ -439,7 +439,7 @@ public class VillagerSoldiers {
      * hostile to that player until the player dies - no timer fade.
      * Creative/spectator players are ignored. Anti gear-farming: killing
      * a soldier for his kit means fighting the whole squad to the death,
-     * and the equipment drop is unchanged. Broadcast once per trigger.
+     * and since v2.6.1 the kit does not drop at all. Broadcast once per trigger.
      */
     private void onPlayerAggression(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
         if (event.getAmount() <= 0) return;

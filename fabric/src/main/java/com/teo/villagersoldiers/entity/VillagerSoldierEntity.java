@@ -82,8 +82,8 @@ import java.util.UUID;
  * Nine classes share this class; the class is fixed by the entity type
  * factory in {@link Reg}. Inventory layout: 0 weapon, 1-4 armor
  * (head/chest/legs/feet), 5 offhand, 6-14 backpack. Equipment slots
- * share the very same ItemStacks as inventory slots 0-5, so death
- * dropping the inventory drops every item exactly once.
+ * share the very same ItemStacks as inventory slots 0-5; on death
+ * only backpack food/arrows drop, equipment never does (v2.6.1).
  */
 public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScreenHandlerFactory<Integer> {
     public static final int MODE_GUARD = 0, MODE_FOLLOW = 1, MODE_STAY = 2, MODE_PATROL = 3;
@@ -573,27 +573,40 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     }
 
     /**
-     * Death drops everything: all equipment and the whole backpack at
-     * 100% (anti-farming is the squad's hostile retaliation, not drop
-     * suppression). Drop chances stay 0 so vanilla equipment drops do
-     * not duplicate the inventory stacks.
+     * Death drops (v2.6.1, user spec): equipment never drops (weapon,
+     * armor, shield/offhand all vanish with the soldier, to cut item
+     * entity clutter/lag). Only backpack consumables drop: edible food
+     * (bread, steak, golden apples, ...) and arrows. Looted equipment
+     * sitting in the backpack does not drop either. Drop chances stay
+     * 0 so vanilla equipment drops cannot leak anything either.
      */
     @Override
     protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
         super.dropCustomDeathLoot(level, source, recentlyHit);
         for (int i = 0; i < INV_SIZE; i++) {
             ItemStack stack = inventory.getItem(i);
-            if (!stack.isEmpty()) {
+            if (i >= 6 && !stack.isEmpty() && isDeathDropConsumable(stack)) {
                 spawnAtLocation(stack.copy());
-                inventory.setItem(i, ItemStack.EMPTY);
             }
+            inventory.setItem(i, ItemStack.EMPTY);
         }
+    }
+
+    /** Backpack items allowed to drop on death: food and arrows only. */
+    private static boolean isDeathDropConsumable(ItemStack stack) {
+        return isEdible(stack)
+                || stack.is(Items.ARROW)
+                || stack.is(Items.SPECTRAL_ARROW)
+                || stack.is(Items.TIPPED_ARROW);
     }
 
     @Override
     public void tick() {
         super.tick();
-        if (level().isClientSide) return;
+        // Dead soldiers must not act during the death animation - in
+        // particular pickupNearbyLoot would re-loot their own death
+        // drops (food/arrows) before the corpse is removed.
+        if (level().isClientSide || !isAlive()) return;
         if (healCooldown > 0) healCooldown--;
         if (shieldCooldown > 0) shieldCooldown--;
         if (attackWindow > 0) attackWindow--;

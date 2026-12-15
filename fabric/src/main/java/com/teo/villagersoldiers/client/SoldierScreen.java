@@ -5,18 +5,15 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 
 /**
  * Soldier GUI: weapon/armor/offhand/backpack slots (layout in SoldierMenu),
  * four mode buttons (guard/follow/stay/patrol -> handleInventoryButtonClick
  * ids 0..3) and level/XP/HP/current-mode text from the menu's synced data.
- * Background reuses the vanilla generic container texture, as in Forge.
+ * Background slot frames are drawn from menu slot coordinates (GuiBackground).
  */
 public class SoldierScreen extends AbstractContainerScreen<SoldierMenu> {
-    private static final ResourceLocation BG =
-            ResourceLocation.withDefaultNamespace("textures/gui/container/generic_54.png");
     private static final String[] MODE_KEYS = {
             "gui.villagersoldiers.mode.guard",
             "gui.villagersoldiers.mode.follow",
@@ -63,8 +60,7 @@ public class SoldierScreen extends AbstractContainerScreen<SoldierMenu> {
 
     @Override
     protected void renderBg(GuiGraphics g, float partialTick, int mouseX, int mouseY) {
-        g.blit(BG, leftPos, topPos, 0, 0, imageWidth, 114);
-        g.blit(BG, leftPos, topPos + 114, 0, 126, imageWidth, 88);
+        GuiBackground.draw(g, leftPos, topPos, imageWidth, imageHeight, menu.slots);
     }
 
     @Override

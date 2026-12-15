@@ -500,23 +500,32 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     }
 
     /**
-     * Death drops everything (v2.5.1, user spec): all equipment and the
-     * whole backpack drop at 100%, no reduced drop chance. Anti-farming
-     * is the squad's hostile retaliation, not drop suppression. Equipment
-     * slots share stacks with inventory slots 0-5, so dropping the
-     * inventory once drops each item exactly once (drop chances stay 0
-     * to avoid vanilla equipment drops duplicating them).
+     * Death drops (v2.6.1, user spec): equipment never drops (weapon,
+     * armor, shield/offhand all vanish with the soldier, to cut item
+     * entity clutter/lag). Only backpack consumables drop: edible food
+     * (bread, steak, golden apples, ...) and arrows. Looted equipment
+     * sitting in the backpack does not drop either. Equipment slots
+     * share stacks with inventory slots 0-5 and drop chances stay 0,
+     * so nothing else can leak out via vanilla equipment drops.
      */
     @Override
     protected void dropCustomDeathLoot(DamageSource source, int looting, boolean recentlyHit) {
         super.dropCustomDeathLoot(source, looting, recentlyHit);
         for (int i = 0; i < INV_SIZE; i++) {
             ItemStack stack = inventory.getItem(i);
-            if (!stack.isEmpty()) {
+            if (i >= 6 && !stack.isEmpty() && isDeathDropConsumable(stack)) {
                 spawnAtLocation(stack.copy());
-                inventory.setItem(i, ItemStack.EMPTY);
             }
+            inventory.setItem(i, ItemStack.EMPTY);
         }
+    }
+
+    /** Backpack items allowed to drop on death: food and arrows only. */
+    private static boolean isDeathDropConsumable(ItemStack stack) {
+        return stack.isEdible()
+                || stack.is(Items.ARROW)
+                || stack.is(Items.SPECTRAL_ARROW)
+                || stack.is(Items.TIPPED_ARROW);
     }
 
     /** Cap an entity's velocity so repeated knockback cannot stack into a launch. */
@@ -534,7 +543,10 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     @Override
     public void tick() {
         super.tick();
-        if (level().isClientSide) return;
+        // Dead soldiers must not act during the death animation - in
+        // particular pickupNearbyLoot would re-loot their own death
+        // drops (food/arrows) before the corpse is removed.
+        if (level().isClientSide || !isAlive()) return;
         if (healCooldown > 0) healCooldown--;
         if (shieldCooldown > 0) shieldCooldown--;
         if (attackWindow > 0) attackWindow--;
