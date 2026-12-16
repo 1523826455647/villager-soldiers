@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["WGW", "WWW", "WWW"],
+  "key": {
+    "W": { "item": "minecraft:white_wool" },
+    "G": { "item": "minecraft:gold_ingot" }
+  },
+  "result": { "item": "villagersoldiers:goddess_robe", "count": 1 }
+}

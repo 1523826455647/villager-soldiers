@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import com.teo.villagersoldiers.client.ClientSetup;
 import com.teo.villagersoldiers.entity.VillagerSoldierEntity;
 import com.teo.villagersoldiers.entity.UndeadLegion;
+import com.teo.villagersoldiers.entity.TankEntity;
 import com.teo.villagersoldiers.entity.PillagerFaction;
 import com.teo.villagersoldiers.entity.RoutResolution;
 import com.teo.villagersoldiers.invasion.InvasionManager;
@@ -79,6 +80,7 @@ public class VillagerSoldiers {
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> KNIGHT = regEntity("knight", SoldierClass.KNIGHT);
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> AMMO_RUNNER = regEntity("ammo_runner", SoldierClass.AMMO_RUNNER);
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> CROSSBOWMAN = regEntity("crossbowman", SoldierClass.CROSSBOWMAN);
+    public static final RegistryObject<EntityType<VillagerSoldierEntity>> PRIEST = regEntity("priest", SoldierClass.PRIEST);
 
     // Undead Legion (v2.0)
     public static final RegistryObject<EntityType<UndeadLegion.ZombieInfantry>> ZOMBIE_INFANTRY =
@@ -116,6 +118,23 @@ public class VillagerSoldiers {
                     .<UndeadLegion.LichKing>of(UndeadLegion.LichKing::new, MobCategory.MONSTER)
                     .sized(0.84f, 2.79f).clientTrackingRange(10).build("lich_king"));
     // Pillager faction refit (v2.5): captain
+    // Siege update (v2.8): sapper, witch mage, stone golem
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieSapper>> ZOMBIE_SAPPER =
+            ENTITIES.register("zombie_sapper", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieSapper>of(UndeadLegion.ZombieSapper::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.95f).clientTrackingRange(10).build("zombie_sapper"));
+    public static final RegistryObject<EntityType<UndeadLegion.WitchMage>> WITCH_MAGE =
+            ENTITIES.register("witch_mage", () -> EntityType.Builder
+                    .<UndeadLegion.WitchMage>of(UndeadLegion.WitchMage::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.95f).clientTrackingRange(10).build("witch_mage"));
+    public static final RegistryObject<EntityType<UndeadLegion.StoneGolem>> STONE_GOLEM =
+            ENTITIES.register("stone_golem", () -> EntityType.Builder
+                    .<UndeadLegion.StoneGolem>of(UndeadLegion.StoneGolem::new, MobCategory.MONSTER)
+                    .sized(1.4f, 2.7f).clientTrackingRange(10).build("stone_golem"));
+    public static final RegistryObject<EntityType<TankEntity>> TANK =
+            ENTITIES.register("tank", () -> EntityType.Builder
+                    .<TankEntity>of(TankEntity::new, MobCategory.CREATURE)
+                    .sized(2.4f, 1.9f).clientTrackingRange(12).build("tank"));
     public static final RegistryObject<EntityType<PillagerFaction.PillagerCaptain>> PILLAGER_CAPTAIN =
             ENTITIES.register("pillager_captain", () -> EntityType.Builder
                     .<PillagerFaction.PillagerCaptain>of(PillagerFaction.PillagerCaptain::new, MobCategory.MONSTER)
@@ -152,10 +171,28 @@ public class VillagerSoldiers {
                     .strength(3.5f).sound(SoundType.METAL).noOcclusion(), 150, true));
     public static final RegistryObject<Item> IRON_CHEVAL_ITEM = ITEMS.register("iron_cheval_de_frise",
             () -> new BlockItem(IRON_CHEVAL.get(), new Item.Properties()));
+    public static final RegistryObject<Block> DIAMOND_CHEVAL = BLOCKS.register("diamond_cheval_de_frise",
+            () -> new ChevalDeFriseBlock(BlockBehaviour.Properties.of().mapColor(MapColor.DIAMOND)
+                    .strength(5.0f, 1200.0f).sound(SoundType.METAL).noOcclusion(), 450, 2));
+    public static final RegistryObject<Item> DIAMOND_CHEVAL_ITEM = ITEMS.register("diamond_cheval_de_frise",
+            () -> new BlockItem(DIAMOND_CHEVAL.get(), new Item.Properties()));
     public static final RegistryObject<BlockEntityType<ChevalDeFriseBlockEntity>> CHEVAL_BE =
             BLOCK_ENTITIES.register("cheval_de_frise",
                     () -> BlockEntityType.Builder.of(ChevalDeFriseBlockEntity::new,
-                            CHEVAL.get(), IRON_CHEVAL.get()).build(null));
+                            CHEVAL.get(), IRON_CHEVAL.get(), DIAMOND_CHEVAL.get()).build(null));
+    // Wall brick (v2.8): 600 durability reinforced masonry
+    public static final RegistryObject<Block> WALL_BRICK = BLOCKS.register("wall_brick",
+            () -> new com.teo.villagersoldiers.block.WallBrickBlock(
+                    BlockBehaviour.Properties.of().mapColor(MapColor.STONE)
+                            .strength(6.0f, 1200.0f).sound(SoundType.STONE)
+                            .requiresCorrectToolForDrops()));
+    public static final RegistryObject<Item> WALL_BRICK_ITEM = ITEMS.register("wall_brick",
+            () -> new BlockItem(WALL_BRICK.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<com.teo.villagersoldiers.block.WallBrickBlockEntity>> WALL_BRICK_BE =
+            BLOCK_ENTITIES.register("wall_brick",
+                    () -> BlockEntityType.Builder.of(
+                            com.teo.villagersoldiers.block.WallBrickBlockEntity::new,
+                            WALL_BRICK.get()).build(null));
 
     public static final RegistryObject<MenuType<com.teo.villagersoldiers.menu.ArrowTowerMenu>> ARROW_TOWER_MENU =
             MENUS.register("arrow_tower_menu", () -> IForgeMenuType.create(com.teo.villagersoldiers.menu.ArrowTowerMenu::new));
@@ -175,6 +212,7 @@ public class VillagerSoldiers {
     public static final RegistryObject<Item> KNIGHT_EGG = egg("knight_spawn_egg", KNIGHT, 0x2A2A32, 0xD4AF37);
     public static final RegistryObject<Item> AMMO_RUNNER_EGG = egg("ammo_runner_spawn_egg", AMMO_RUNNER, 0x8A6B3A, 0xE8E0C8);
     public static final RegistryObject<Item> CROSSBOWMAN_EGG = egg("crossbowman_spawn_egg", CROSSBOWMAN, 0x5A3A2A, 0xC0392B);
+    public static final RegistryObject<Item> PRIEST_EGG = egg("priest_spawn_egg", PRIEST, 0xF8F4E8, 0xB8860B);
     public static final RegistryObject<Item> ZOMBIE_INFANTRY_EGG = ITEMS.register("zombie_infantry_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_INFANTRY, 0x2E4A2E, 0x8A8A8A, new Item.Properties()));
     public static final RegistryObject<Item> SKELETON_CROSSBOWMAN_EGG = ITEMS.register("skeleton_crossbowman_spawn_egg",
@@ -191,6 +229,14 @@ public class VillagerSoldiers {
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_ELITE, 0x2E4A2E, 0x4AEDD9, new Item.Properties()));
     public static final RegistryObject<Item> LICH_KING_EGG = ITEMS.register("lich_king_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(LICH_KING, 0x1A1A22, 0xD4AF37, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_SAPPER_EGG = ITEMS.register("zombie_sapper_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_SAPPER, 0x2E4A2E, 0xE67E22, new Item.Properties()));
+    public static final RegistryObject<Item> WITCH_MAGE_EGG = ITEMS.register("witch_mage_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(WITCH_MAGE, 0x2A1A4A, 0x9B59B6, new Item.Properties()));
+    public static final RegistryObject<Item> STONE_GOLEM_EGG = ITEMS.register("stone_golem_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(STONE_GOLEM, 0x6E6E72, 0x3A3A3A, new Item.Properties()));
+    public static final RegistryObject<Item> TANK_EGG = ITEMS.register("tank_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(TANK, 0x4A5234, 0x222226, new Item.Properties()));
     public static final RegistryObject<Item> PILLAGER_CAPTAIN_EGG = ITEMS.register("pillager_captain_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(PILLAGER_CAPTAIN, 0x4A4A4A, 0x8A2A2A, new Item.Properties()));
     public static final RegistryObject<Item> UNDEAD_CORE = ITEMS.register("undead_core",
@@ -199,19 +245,53 @@ public class VillagerSoldiers {
             () -> new Item(new Item.Properties().rarity(net.minecraft.world.item.Rarity.UNCOMMON)));
     public static final RegistryObject<Item> WAR_BANNER = ITEMS.register("war_banner",
             () -> new com.teo.villagersoldiers.item.WarBannerItem(new Item.Properties().stacksTo(1)));
+    // Special villager weapons (v2.7)
+    public static final RegistryObject<Item> HUNTER_LONGBOW = ITEMS.register("hunter_longbow",
+            () -> new com.teo.villagersoldiers.item.HunterLongbowItem(
+                    new Item.Properties().stacksTo(1).durability(576)
+                            .rarity(net.minecraft.world.item.Rarity.UNCOMMON)));
+    public static final RegistryObject<Item> HEALER_STAFF = ITEMS.register("healer_staff",
+            () -> new com.teo.villagersoldiers.item.HealerStaffItem(
+                    new Item.Properties().stacksTo(1)
+                            .rarity(net.minecraft.world.item.Rarity.UNCOMMON)));
+    // Priest (v3.0.0): magic book + Goddess's Blessing armor set (defense 12 total)
+    public static final RegistryObject<Item> MAGIC_BOOK = ITEMS.register("magic_book",
+            () -> new com.teo.villagersoldiers.item.MagicBookItem(
+                    new Item.Properties().stacksTo(1)
+                            .rarity(net.minecraft.world.item.Rarity.RARE)));
+    public static final RegistryObject<Item> GODDESS_MITRE = ITEMS.register("goddess_mitre",
+            () -> new com.teo.villagersoldiers.item.GoddessArmorItem(
+                    net.minecraft.world.item.ArmorItem.Type.HELMET,
+                    new Item.Properties().rarity(net.minecraft.world.item.Rarity.RARE)));
+    public static final RegistryObject<Item> GODDESS_ROBE = ITEMS.register("goddess_robe",
+            () -> new com.teo.villagersoldiers.item.GoddessArmorItem(
+                    net.minecraft.world.item.ArmorItem.Type.CHESTPLATE,
+                    new Item.Properties().rarity(net.minecraft.world.item.Rarity.RARE)));
+    public static final RegistryObject<Item> GODDESS_LEGGINGS = ITEMS.register("goddess_leggings",
+            () -> new com.teo.villagersoldiers.item.GoddessArmorItem(
+                    net.minecraft.world.item.ArmorItem.Type.LEGGINGS,
+                    new Item.Properties().rarity(net.minecraft.world.item.Rarity.RARE)));
+    public static final RegistryObject<Item> GODDESS_BOOTS = ITEMS.register("goddess_boots",
+            () -> new com.teo.villagersoldiers.item.GoddessArmorItem(
+                    net.minecraft.world.item.ArmorItem.Type.BOOTS,
+                    new Item.Properties().rarity(net.minecraft.world.item.Rarity.RARE)));
 
     public static final RegistryObject<CreativeModeTab> TAB = TABS.register("villager_soldiers", () -> CreativeModeTab.builder()
             .title(Component.translatable("itemGroup.villagersoldiers"))
             .icon(() -> new ItemStack(SOLDIER_EGG.get()))
             .displayItems((params, out) -> {
                 out.accept(SOLDIER_EGG.get()); out.accept(ARCHER_EGG.get());
-                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get());
+                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(PRIEST_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get()); out.accept(DIAMOND_CHEVAL_ITEM.get()); out.accept(WALL_BRICK_ITEM.get());
                 out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
                 out.accept(WITCH_PRIEST_EGG.get()); out.accept(CREEPER_BOMBER_EGG.get());
                 out.accept(SKELETON_RIDER_EGG.get()); out.accept(SPIDER_SCOUT_EGG.get());
                 out.accept(ZOMBIE_ELITE_EGG.get()); out.accept(LICH_KING_EGG.get()); out.accept(PILLAGER_CAPTAIN_EGG.get());
+                out.accept(ZOMBIE_SAPPER_EGG.get()); out.accept(WITCH_MAGE_EGG.get()); out.accept(STONE_GOLEM_EGG.get()); out.accept(TANK_EGG.get());
                 out.accept(UNDEAD_CORE.get());
                 out.accept(XP_CRYSTAL.get()); out.accept(WAR_BANNER.get());
+                out.accept(HUNTER_LONGBOW.get()); out.accept(HEALER_STAFF.get());
+                out.accept(MAGIC_BOOK.get()); out.accept(GODDESS_MITRE.get());
+                out.accept(GODDESS_ROBE.get()); out.accept(GODDESS_LEGGINGS.get()); out.accept(GODDESS_BOOTS.get());
             }).build());
 
     public VillagerSoldiers() {
@@ -251,6 +331,7 @@ public class VillagerSoldiers {
         event.put(KNIGHT.get(), VillagerSoldierEntity.createAttributes(SoldierClass.KNIGHT).build());
         event.put(AMMO_RUNNER.get(), VillagerSoldierEntity.createAttributes(SoldierClass.AMMO_RUNNER).build());
         event.put(CROSSBOWMAN.get(), VillagerSoldierEntity.createAttributes(SoldierClass.CROSSBOWMAN).build());
+        event.put(PRIEST.get(), VillagerSoldierEntity.createAttributes(SoldierClass.PRIEST).build());
         event.put(ZOMBIE_INFANTRY.get(), UndeadLegion.ZombieInfantry.createAttributes().build());
         event.put(SKELETON_CROSSBOWMAN.get(), UndeadLegion.SkeletonCrossbowman.createAttributes().build());
         event.put(WITCH_PRIEST.get(), UndeadLegion.WitchPriest.createAttributes().build());
@@ -260,6 +341,10 @@ public class VillagerSoldiers {
         event.put(ZOMBIE_ELITE.get(), UndeadLegion.ZombieElite.createAttributes().build());
         event.put(LICH_KING.get(), UndeadLegion.LichKing.createAttributes().build());
         event.put(PILLAGER_CAPTAIN.get(), PillagerFaction.PillagerCaptain.createAttributes().build());
+        event.put(ZOMBIE_SAPPER.get(), UndeadLegion.ZombieSapper.createAttributes().build());
+        event.put(WITCH_MAGE.get(), UndeadLegion.WitchMage.createAttributes().build());
+        event.put(STONE_GOLEM.get(), UndeadLegion.StoneGolem.createAttributes().build());
+        event.put(TANK.get(), TankEntity.createAttributes().build());
     }
 
     private void onInteract(PlayerInteractEvent.EntityInteract event) {
@@ -319,12 +404,13 @@ public class VillagerSoldiers {
         if (held.is(Items.NETHERITE_SWORD)) type = KNIGHT;
         else if (held.is(Items.DIAMOND_SWORD)) type = ELITE;
         else if (held.is(Items.IRON_SWORD)) type = SOLDIER;
-        else if (held.is(Items.BOW)) type = ARCHER;
+        else if (held.is(Items.BOW) || held.is(HUNTER_LONGBOW.get())) type = ARCHER;
         else if (held.is(Items.SADDLE)) type = CAVALRY;
-        else if (held.is(Items.GOLDEN_APPLE)) type = HEALER;
+        else if (held.is(Items.GOLDEN_APPLE) || held.is(HEALER_STAFF.get())) type = HEALER;
         else if (held.is(Items.COMPASS)) type = PATROL;
         else if (held.is(Items.ARROW)) type = AMMO_RUNNER;
         else if (held.is(Items.CROSSBOW)) type = CROSSBOWMAN;
+        else if (held.is(MAGIC_BOOK.get())) type = PRIEST;
         if (type == null) return;
         Player player = event.getEntity();
         VillagerSoldierEntity soldier = type.get().create(event.getLevel());
@@ -367,6 +453,7 @@ public class VillagerSoldiers {
             // defensive works up instead), flyers, wall-climbers, teleporters
             // and the mounted skeleton rider (chevals counter cavalry).
             boolean canBash = !(monster instanceof UndeadLegion.CreeperBomber)
+                    && !(monster instanceof UndeadLegion.ZombieSapper) // has its own siege goal
                     && !(monster instanceof UndeadLegion.SkeletonRider)
                     && !(monster instanceof net.minecraft.world.entity.monster.Vex)
                     && !(monster instanceof net.minecraft.world.entity.monster.Blaze)
@@ -382,7 +469,10 @@ public class VillagerSoldiers {
         if (event.getSource().getEntity() instanceof VillagerSoldierEntity soldier) {
             var victim = event.getEntity();
             int xp;
-            if (victim instanceof UndeadLegion.WitchPriest) xp = 30;
+            if (victim instanceof UndeadLegion.WitchMage) xp = 45;
+            else if (victim instanceof UndeadLegion.StoneGolem) xp = 60;
+            else if (victim instanceof UndeadLegion.ZombieSapper) xp = 25;
+            else if (victim instanceof UndeadLegion.WitchPriest) xp = 30;
             else if (victim instanceof UndeadLegion.SkeletonCrossbowman) xp = 20;
             else if (victim instanceof UndeadLegion.ZombieInfantry) xp = 15;
             else if (victim instanceof UndeadLegion.CreeperBomber) xp = 25;
@@ -471,6 +561,12 @@ public class VillagerSoldiers {
 
     /** Crossbow bolts pierce shields: blocking only halves the damage. */
     private void onLivingHurt(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
+        // Goddess's Blessing full set (v3.0.0): -25% damage from undead attackers
+        if (event.getSource().getEntity() instanceof net.minecraft.world.entity.LivingEntity attacker
+                && attacker.getMobType() == net.minecraft.world.entity.MobType.UNDEAD
+                && com.teo.villagersoldiers.item.GoddessArmorItem.hasFullSet(event.getEntity())) {
+            event.setAmount(event.getAmount() * 0.75f);
+        }
         // Arrow tower arrows deal a fixed 6 damage at any range
         if (event.getSource().getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow towerArrow
                 && towerArrow.getPersistentData().getBoolean("VSTowerArrow")) {

@@ -1,0 +1,1 @@
+{"variants": {"facing=north": {"model": "villagersoldiers:block/diamond_cheval_de_frise", "y": 0}, "facing=east": {"model": "villagersoldiers:block/diamond_cheval_de_frise", "y": 90}, "facing=south": {"model": "villagersoldiers:block/diamond_cheval_de_frise", "y": 180}, "facing=west": {"model": "villagersoldiers:block/diamond_cheval_de_frise", "y": 270}}}

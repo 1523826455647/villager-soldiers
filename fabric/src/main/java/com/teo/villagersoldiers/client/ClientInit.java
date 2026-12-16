@@ -4,8 +4,10 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.teo.villagersoldiers.Reg;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.entity.CreeperRenderer;
+import net.minecraft.client.renderer.entity.IronGolemRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.PillagerRenderer;
 import net.minecraft.client.renderer.entity.SkeletonRenderer;
@@ -35,7 +37,7 @@ public class ClientInit implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        // Soldiers (9 classes, one renderer, texture by soldierClass).
+        // Soldiers (10 classes, one renderer, texture by soldierClass).
         EntityRendererRegistry.register(Reg.SOLDIER, SoldierRenderer::new);
         EntityRendererRegistry.register(Reg.ARCHER, SoldierRenderer::new);
         EntityRendererRegistry.register(Reg.CAVALRY, SoldierRenderer::new);
@@ -45,6 +47,7 @@ public class ClientInit implements ClientModInitializer {
         EntityRendererRegistry.register(Reg.KNIGHT, SoldierRenderer::new);
         EntityRendererRegistry.register(Reg.AMMO_RUNNER, SoldierRenderer::new);
         EntityRendererRegistry.register(Reg.CROSSBOWMAN, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.PRIEST, SoldierRenderer::new);
 
         // Undead legion (vanilla base renderer + custom texture).
         EntityRendererRegistry.register(Reg.ZOMBIE_INFANTRY, ZombieInfantryRenderer::new);
@@ -58,6 +61,12 @@ public class ClientInit implements ClientModInitializer {
 
         // Pillager captain: vanilla pillager renderer/texture.
         EntityRendererRegistry.register(Reg.PILLAGER_CAPTAIN, PillagerRenderer::new);
+        EntityRendererRegistry.register(Reg.ZOMBIE_SAPPER, ZombieSapperRenderer::new);
+        EntityRendererRegistry.register(Reg.WITCH_MAGE, WitchMageRenderer::new);
+        EntityRendererRegistry.register(Reg.STONE_GOLEM, StoneGolemRenderer::new);
+        EntityModelLayerRegistry.registerModelLayer(TankRenderer.LAYER,
+                TankRenderer.TankModel::createBodyLayer);
+        EntityRendererRegistry.register(Reg.TANK, TankRenderer::new);
 
         // Menu screens.
         MenuScreens.register(Reg.SOLDIER_MENU, SoldierScreen::new);
@@ -117,5 +126,23 @@ public class ClientInit implements ClientModInitializer {
         @Override protected void scale(net.minecraft.world.entity.monster.WitherSkeleton entity, PoseStack poseStack, float partialTick) {
             poseStack.scale(1.4f, 1.4f, 1.4f);
         }
+    }
+
+    static class ZombieSapperRenderer extends ZombieRenderer {
+        private static final ResourceLocation TEX = tex("zombie_sapper");
+        ZombieSapperRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(Zombie entity) { return TEX; }
+    }
+
+    static class WitchMageRenderer extends WitchRenderer {
+        private static final ResourceLocation TEX = tex("witch_mage");
+        WitchMageRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(Witch entity) { return TEX; }
+    }
+
+    static class StoneGolemRenderer extends IronGolemRenderer {
+        private static final ResourceLocation TEX = tex("stone_golem");
+        StoneGolemRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.animal.IronGolem entity) { return TEX; }
     }
 }

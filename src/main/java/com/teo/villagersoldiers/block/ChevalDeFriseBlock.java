@@ -53,6 +53,7 @@ public class ChevalDeFriseBlock extends BaseEntityBlock {
 
     private final int maxHealth;
     private final boolean iron;
+    private final int tier; // 0 wood, 1 iron, 2 diamond (v2.8)
 
     private static final VoxelShape OUTLINE = Shapes.or(
             Block.box(0, 0, 5, 16, 16, 11),
@@ -61,14 +62,21 @@ public class ChevalDeFriseBlock extends BaseEntityBlock {
     private static final VoxelShape MONSTER_SHAPE = Block.box(0, 0, 0, 16, 24, 16);
 
     public ChevalDeFriseBlock(Properties props, int maxHealth, boolean iron) {
+        this(props, maxHealth, iron ? 1 : 0);
+    }
+
+    public ChevalDeFriseBlock(Properties props, int maxHealth, int tier) {
         super(props);
         this.maxHealth = maxHealth;
-        this.iron = iron;
+        this.tier = tier;
+        this.iron = tier >= 1;
         registerDefaultState(stateDefinition.any().setValue(HorizontalDirectionalBlock.FACING, Direction.NORTH));
     }
 
     public int maxHealth() { return maxHealth; }
     public boolean isIron() { return iron; }
+    public int tier() { return tier; }
+    public boolean isDiamond() { return tier >= 2; }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {

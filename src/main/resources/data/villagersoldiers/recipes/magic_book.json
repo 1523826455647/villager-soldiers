@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    { "item": "minecraft:book" },
+    { "item": "minecraft:golden_apple" },
+    { "item": "minecraft:amethyst_shard" }
+  ],
+  "result": { "item": "villagersoldiers:magic_book", "count": 1 }
+}

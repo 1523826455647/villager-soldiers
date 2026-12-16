@@ -81,7 +81,9 @@ public class ChevalBashGoal extends Goal {
         double targetDist = toTarget.length();
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
-        for (GlobalPos gp : ChevalDeFriseBlockEntity.REGISTRY) {
+        java.util.Set<GlobalPos> works = new java.util.HashSet<>(ChevalDeFriseBlockEntity.REGISTRY);
+        works.addAll(com.teo.villagersoldiers.block.WallBrickBlockEntity.REGISTRY);
+        for (GlobalPos gp : works) {
             if (!gp.dimension().equals(sl.dimension())) continue;
             BlockPos pos = gp.pos();
             Vec3 center = Vec3.atCenterOf(pos);
@@ -91,7 +93,7 @@ public class ChevalBashGoal extends Goal {
             Vec3 toCheval = center.subtract(mob.position());
             if (toCheval.dot(toTarget) <= 0) continue;
             if (center.distanceTo(target.position()) >= targetDist) continue;
-            if (!(sl.getBlockState(pos).getBlock() instanceof ChevalDeFriseBlock)) continue;
+            if (!com.teo.villagersoldiers.block.DefenseWorks.isWork(sl, pos)) continue;
             best = pos;
             bestDist = dist;
         }
@@ -119,7 +121,8 @@ public class ChevalBashGoal extends Goal {
     @Override
     public boolean canContinueToUse() {
         if (chevalPos == null) return false;
-        if (!(mob.level().getBlockState(chevalPos).getBlock() instanceof ChevalDeFriseBlock))
+        if (!(mob.level() instanceof ServerLevel sl)
+                || !com.teo.villagersoldiers.block.DefenseWorks.isWork(sl, chevalPos))
             return false;
         LivingEntity target = target();
         if (target != null) {
@@ -163,9 +166,8 @@ public class ChevalBashGoal extends Goal {
         if (--hitCooldown > 0) return;
         hitCooldown = 20; // one bash per second, like door breaking
         mob.swing(InteractionHand.MAIN_HAND);
-        if (sl.getBlockEntity(chevalPos) instanceof ChevalDeFriseBlockEntity cheval) {
-            double attack = mob.getAttributeValue(Attributes.ATTACK_DAMAGE);
-            cheval.damage(sl, (float) Math.max(2.0, attack), mob);
-        }
+        double attack = mob.getAttributeValue(Attributes.ATTACK_DAMAGE);
+        com.teo.villagersoldiers.block.DefenseWorks.damage(
+                sl, chevalPos, (float) Math.max(2.0, attack), mob);
     }
 }

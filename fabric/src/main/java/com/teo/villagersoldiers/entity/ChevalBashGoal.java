@@ -85,7 +85,7 @@ public class ChevalBashGoal extends Goal {
         double bestDist = Double.MAX_VALUE;
         for (BlockPos pos : BlockPos.betweenClosed(
                 origin.offset(-4, -2, -4), origin.offset(4, 2, 4))) {
-            if (!(sl.getBlockState(pos).getBlock() instanceof ChevalDeFriseBlock)) continue;
+            if (!com.teo.villagersoldiers.block.DefenseWorks.isWork(sl, pos)) continue;
             Vec3 center = Vec3.atCenterOf(pos);
             double dist = mob.position().distanceTo(center);
             if (dist > 4.5 || dist >= bestDist) continue;
@@ -120,7 +120,8 @@ public class ChevalBashGoal extends Goal {
     @Override
     public boolean canContinueToUse() {
         if (chevalPos == null) return false;
-        if (!(mob.level().getBlockState(chevalPos).getBlock() instanceof ChevalDeFriseBlock))
+        if (!(mob.level() instanceof ServerLevel sl)
+                || !com.teo.villagersoldiers.block.DefenseWorks.isWork(sl, chevalPos))
             return false;
         LivingEntity target = target();
         if (target != null) {
@@ -164,9 +165,8 @@ public class ChevalBashGoal extends Goal {
         if (--hitCooldown > 0) return;
         hitCooldown = 20; // one bash per second, like door breaking
         mob.swing(InteractionHand.MAIN_HAND);
-        if (sl.getBlockEntity(chevalPos) instanceof ChevalDeFriseBlockEntity cheval) {
-            double attack = mob.getAttributeValue(Attributes.ATTACK_DAMAGE);
-            cheval.damage((int) Math.round(Math.max(2.0, attack)));
-        }
+        double attack = mob.getAttributeValue(Attributes.ATTACK_DAMAGE);
+        com.teo.villagersoldiers.block.DefenseWorks.damage(
+                sl, chevalPos, (float) Math.max(2.0, attack), mob);
     }
 }

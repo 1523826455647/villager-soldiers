@@ -91,6 +91,16 @@ public final class UndeadLegion {
     static void retarget(Mob mob) {
         if (mob.level().isClientSide || mob.tickCount % 20 != 0) return;
         LivingEntity cur = mob.getTarget();
+        // Stone golems hunt tanks first (tank weakness, v2.9).
+        if (mob instanceof StoneGolem) {
+            List<TankEntity> tanks = mob.level().getEntitiesOfClass(TankEntity.class,
+                    mob.getBoundingBox().inflate(64), LivingEntity::isAlive);
+            if (!tanks.isEmpty()) {
+                tanks.sort(Comparator.comparingDouble(mob::distanceToSqr));
+                mob.setTarget(tanks.get(0));
+                return;
+            }
+        }
         List<VillagerSoldierEntity> soldiers = mob.level().getEntitiesOfClass(VillagerSoldierEntity.class,
                 mob.getBoundingBox().inflate(64), LivingEntity::isAlive);
         soldiers.sort(Comparator.comparingDouble(mob::distanceToSqr));
@@ -442,6 +452,7 @@ public final class UndeadLegion {
         private BlockPos targetBlock;
         private int fuseTicks = -1;
         private boolean selfDestruct = false;
+        private boolean fuseOnTank = false;
         private int stuckTicks = 0;
         private int scanCooldown = 0;
         private int repathCooldown = 0;
@@ -473,6 +484,8 @@ public final class UndeadLegion {
             if (state.is(Reg.ARROW_TOWER)) return true; // defensive work
             if (state.getBlock() instanceof ChevalDeFriseBlock)
                 return true; // cheval de frise: defensive work, may be blown up
+            if (state.getBlock() instanceof com.teo.villagersoldiers.block.WallBrickBlock)
+                return true; // wall brick (v2.8): chipped 200 HP per blast
             return state.getBlock() instanceof DoorBlock
                     || state.getBlock() instanceof FenceBlock
                     || state.getBlock() instanceof FenceGateBlock
@@ -493,6 +506,13 @@ public final class UndeadLegion {
         }
 
         private LivingEntity nearestDefender() {
+            // Bombers prefer tanks in range (tank weakness, v2.9).
+            List<TankEntity> tanks = level().getEntitiesOfClass(
+                    TankEntity.class, getBoundingBox().inflate(32), LivingEntity::isAlive);
+            if (!tanks.isEmpty()) {
+                tanks.sort(Comparator.comparingDouble(this::distanceToSqr));
+                return tanks.get(0);
+            }
             List<VillagerSoldierEntity> soldiers = level().getEntitiesOfClass(
                     VillagerSoldierEntity.class, getBoundingBox().inflate(64), LivingEntity::isAlive);
             if (!soldiers.isEmpty()) {
@@ -511,6 +531,7 @@ public final class UndeadLegion {
         private void cancelFuse() {
             fuseTicks = -1;
             selfDestruct = false;
+            fuseOnTank = false;
             setSwellDir(-1);
         }
 
@@ -528,7 +549,10 @@ public final class UndeadLegion {
                 // own maxSwell explosion (30t): our 3s fuse is authoritative.
                 setSwellDir((fuseTicks / 15) % 2 == 0 ? 1 : -1);
                 boolean interrupted;
-                if (selfDestruct) {
+                if (fuseOnTank) {
+                    interrupted = level().getEntitiesOfClass(TankEntity.class,
+                            getBoundingBox().inflate(5), LivingEntity::isAlive).isEmpty();
+                } else if (selfDestruct) {
                     // Defenders escaped the blast: stand down.
                     interrupted = level().getEntitiesOfClass(VillagerSoldierEntity.class,
                             getBoundingBox().inflate(4), LivingEntity::isAlive).isEmpty();
@@ -573,7 +597,15 @@ public final class UndeadLegion {
                 // No defensive works in range: march toward the defenders but
                 // do not explode on them (march state never detonates).
                 LivingEntity defender = nearestDefender();
-                if (defender != null && distanceTo(defender) > 6) {
+                if (defender instanceof TankEntity && distanceTo(defender) <= 3.5) {
+                    // Tanks are a bomber target (tank weakness, v2.9).
+                    fuseTicks = 0;
+                    selfDestruct = false;
+                    fuseOnTank = true;
+                    playSound(SoundEvents.CREEPER_PRIMED, 1.0f, 0.6f);
+                    return;
+                }
+                if (defender != null && distanceTo(defender) > (defender instanceof TankEntity ? 3.5 : 6)) {
                     wantMove = true;
                     if (--repathCooldown <= 0) {
                         repathCooldown = 10;
@@ -610,7 +642,12 @@ public final class UndeadLegion {
             for (BlockPos pos : BlockPos.betweenClosed(origin.offset(-3, -2, -3), origin.offset(3, 3, 3))) {
                 if (pos.distSqr(origin) > 10) continue;
                 BlockState state = sl.getBlockState(pos);
-                if (isDefensiveWork(state)) sl.destroyBlock(pos, false);
+                if (!isDefensiveWork(state)) continue;
+                // Durability works chipped 200 HP per blast (v2.8).
+                if (com.teo.villagersoldiers.block.DefenseWorks.isWork(sl, pos))
+                    com.teo.villagersoldiers.block.DefenseWorks.damage(sl, pos, 200.0f, this);
+                else
+                    sl.destroyBlock(pos, false);
             }
             // Damage: full to others, half to villager soldiers.
             for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class,
@@ -637,6 +674,323 @@ public final class UndeadLegion {
         protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
             super.dropCustomDeathLoot(level, source, recentlyHit);
             spawnAtLocation(Items.GUNPOWDER); // killed before detonating: drops gunpowder
+        }
+    }
+
+    // ---------------- Zombie sapper (v2.8) ----------------
+    /**
+     * Siege engineer: ignores soldiers while durability defensive works
+     * (cheval / wall brick) stand within 48 blocks and bashes them down
+     * with an iron pickaxe, 12 durability per second - far faster than a
+     * normal monster. Fights back only when a soldier is on top of it,
+     * and fights like infantry when no works remain.
+     */
+    public static class ZombieSapper extends Zombie {
+        public ZombieSapper(EntityType<? extends Zombie> type, Level level) {
+            super(type, level);
+            goalSelector.addGoal(2, new SapperGoal(this));
+            equipGear(this, worn(Items.IRON_PICKAXE, 0.3),
+                    worn(Items.CHAINMAIL_HELMET, 0.4), worn(Items.LEATHER_CHESTPLATE, 0.4),
+                    worn(Items.LEATHER_LEGGINGS, 0.4), worn(Items.LEATHER_BOOTS, 0.4));
+            setPersistenceRequired();
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 28.0)
+                    .add(Attributes.ATTACK_DAMAGE, 4.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.27)
+                    .add(Attributes.FOLLOW_RANGE, 64.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this);
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            if (random.nextFloat() < 0.3f) spawnAtLocation(Items.IRON_INGOT);
+        }
+    }
+
+    static class SapperGoal extends Goal {
+        private final ZombieSapper mob;
+        private BlockPos workPos;
+        private int bashCooldown;
+        private int fightCooldown;
+        private int scanCooldown;
+
+        SapperGoal(ZombieSapper mob) {
+            this.mob = mob;
+            setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+        }
+
+        @Override
+        public boolean canUse() {
+            if (!(mob.level() instanceof ServerLevel sl)) return false;
+            if (--scanCooldown > 0) return workPos != null;
+            scanCooldown = 20;
+            workPos = com.teo.villagersoldiers.block.DefenseWorks.nearest(sl, mob.position(), 48);
+            return workPos != null;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            if (!(mob.level() instanceof ServerLevel sl) || workPos == null) return false;
+            if (!com.teo.villagersoldiers.block.DefenseWorks.isWork(sl, workPos)) {
+                workPos = com.teo.villagersoldiers.block.DefenseWorks.nearest(sl, mob.position(), 48);
+            }
+            return workPos != null;
+        }
+
+        @Override
+        public void stop() { workPos = null; }
+
+        @Override
+        public void tick() {
+            if (!(mob.level() instanceof ServerLevel sl) || workPos == null) return;
+            // A soldier right on top of the sapper gets fought off first.
+            LivingEntity target = mob.getTarget();
+            if (target instanceof VillagerSoldierEntity && mob.distanceTo(target) < 3.0) {
+                mob.getLookControl().setLookAt(target, 30f, 30f);
+                if (mob.distanceTo(target) < 2.2 && --fightCooldown <= 0) {
+                    fightCooldown = 20;
+                    mob.swing(InteractionHand.MAIN_HAND);
+                    mob.doHurtTarget(target);
+                }
+                return;
+            }
+            Vec3 center = Vec3.atCenterOf(workPos);
+            mob.getLookControl().setLookAt(center.x, center.y, center.z);
+            if (mob.position().distanceTo(center) > 2.4) {
+                mob.getNavigation().moveTo(center.x, workPos.getY(), center.z, 1.1);
+                return;
+            }
+            mob.getNavigation().stop();
+            if (--bashCooldown > 0) return;
+            bashCooldown = 20; // 12 durability damage per second
+            mob.swing(InteractionHand.MAIN_HAND);
+            com.teo.villagersoldiers.block.DefenseWorks.damage(sl, workPos, 12.0f, mob);
+        }
+    }
+
+    // ---------------- Witch mage + stone golem (v2.8) ----------------
+    /**
+     * Battle mage: summons stone golems (max 2 alive per mage, 20s
+     * cooldown) when defenders are near, and lobs poison at soldiers.
+     * Kill the mage to stop the golem supply; summoned golems fight on.
+     */
+    public static class WitchMage extends Witch {
+        private int summonCooldown = 60;
+        private int castCooldown = 100;
+        private int repath;
+
+        public WitchMage(EntityType<? extends Witch> type, Level level) {
+            super(type, level);
+            goalSelector.getAvailableGoals().removeIf(g ->
+                    g.getGoal() instanceof RangedAttackGoal
+                            || g.getGoal() instanceof WaterAvoidingRandomStrollGoal);
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+            setPersistenceRequired();
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Witch.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 30.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.27)
+                    .add(Attributes.FOLLOW_RANGE, 64.0);
+        }
+
+        public int livingGolems() {
+            return (int) level().getEntitiesOfClass(StoneGolem.class,
+                    getBoundingBox().inflate(64),
+                    g -> g.isAlive() && getUUID().equals(g.ownerUuid())).size();
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this);
+            if (level().isClientSide || !(level() instanceof ServerLevel sl)) return;
+            LivingEntity target = getTarget();
+            // Keep 9-15 blocks from the fight.
+            if (--repath <= 0) {
+                repath = 15;
+                if (target != null && distanceTo(target) < 9) {
+                    Vec3 away = position().subtract(target.position()).normalize().scale(10).add(position());
+                    getNavigation().moveTo(away.x, away.y, away.z, 1.15);
+                } else if (target != null && distanceTo(target) > 16) {
+                    getNavigation().moveTo(target, 0.9);
+                }
+            }
+            if (--summonCooldown <= 0) {
+                summonCooldown = 100; // retry check every 5s
+                boolean defendersNear = !level().getEntitiesOfClass(VillagerSoldierEntity.class,
+                        getBoundingBox().inflate(28), LivingEntity::isAlive).isEmpty()
+                        || !level().getEntitiesOfClass(Villager.class,
+                        getBoundingBox().inflate(28), LivingEntity::isAlive).isEmpty();
+                if (defendersNear && livingGolems() < 2) {
+                    StoneGolem golem = Reg.STONE_GOLEM.create(sl);
+                    if (golem != null) {
+                        golem.setOwnerUuid(getUUID());
+                        golem.moveTo(getX() + (random.nextDouble() - 0.5) * 4, getY(),
+                                getZ() + (random.nextDouble() - 0.5) * 4, getYRot(), 0);
+                        golem.setPersistenceRequired();
+                        sl.addFreshEntity(golem);
+                        sl.sendParticles(ParticleTypes.LARGE_SMOKE, golem.getX(), golem.getY() + 1,
+                                golem.getZ(), 30, 0.6, 1.0, 0.6, 0.05);
+                        playSound(SoundEvents.EVOKER_CAST_SPELL, 1.0f, 0.7f);
+                        summonCooldown = 400; // 20s between summons
+                    }
+                }
+            }
+            if (--castCooldown <= 0) {
+                castCooldown = 100;
+                if (target instanceof VillagerSoldierEntity && distanceTo(target) < 18) {
+                    ThrownPotion tp = new ThrownPotion(level(), this);
+                    ItemStack potionStack = new ItemStack(Items.SPLASH_POTION);
+                    potionStack.set(net.minecraft.core.component.DataComponents.POTION_CONTENTS,
+                            new PotionContents(Potions.POISON));
+                    tp.setItem(potionStack);
+                    Vec3 dest = target.position().add(0, 1, 0);
+                    Vec3 dir = dest.subtract(position().add(0, getEyeHeight(), 0));
+                    tp.shoot(dir.x, dir.y + dir.horizontalDistance() * 0.18, dir.z, 0.75f, 2.0f);
+                    level().addFreshEntity(tp);
+                    playSound(SoundEvents.WITCH_THROW, 1.0f, 0.9f);
+                }
+            }
+        }
+    }
+
+    /**
+     * Stone golem: 70 HP siege brute. High melee damage, a charging dash
+     * that slams soldiers with heavy knockback, and it smashes chevals /
+     * wall bricks blocking its path (60 durability per smash, debris
+     * flying). Summoned by witch mages, at most 2 per mage.
+     */
+    public static class StoneGolem extends net.minecraft.world.entity.animal.IronGolem {
+        private java.util.UUID ownerUuid;
+        private int dashCooldown = 100;
+        private int dashTicks = 0;
+        private boolean dashHitDone = false;
+        private int smashCooldown = 0;
+
+        public StoneGolem(EntityType<? extends net.minecraft.world.entity.animal.IronGolem> type, Level level) {
+            super(type, level);
+            goalSelector.getAvailableGoals().clear();
+            targetSelector.getAvailableGoals().clear();
+            goalSelector.addGoal(1, new FloatGoal(this));
+            goalSelector.addGoal(2, new net.minecraft.world.entity.ai.goal.MeleeAttackGoal(this, 1.0, true));
+            goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.6));
+            goalSelector.addGoal(6, new net.minecraft.world.entity.ai.goal.LookAtPlayerGoal(this, Player.class, 8.0f));
+            setPersistenceRequired();
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return net.minecraft.world.entity.animal.IronGolem.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 70.0)
+                    .add(Attributes.ATTACK_DAMAGE, 12.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.24)
+                    .add(Attributes.KNOCKBACK_RESISTANCE, 0.8)
+                    .add(Attributes.FOLLOW_RANGE, 64.0);
+        }
+
+        public java.util.UUID ownerUuid() { return ownerUuid; }
+        public void setOwnerUuid(java.util.UUID uuid) { this.ownerUuid = uuid; }
+
+        @Override
+        public void addAdditionalSaveData(CompoundTag tag) {
+            super.addAdditionalSaveData(tag);
+            if (ownerUuid != null) tag.putUUID("VSOwner", ownerUuid);
+        }
+
+        @Override
+        public void readAdditionalSaveData(CompoundTag tag) {
+            super.readAdditionalSaveData(tag);
+            if (tag.hasUUID("VSOwner")) ownerUuid = tag.getUUID("VSOwner");
+        }
+
+        @Override
+        public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+            boolean ok = super.doHurtTarget(target);
+            if (ok && target instanceof LivingEntity le) {
+                Vec3 dir = le.position().subtract(position());
+                if (dir.lengthSqr() > 0.01) {
+                    dir = dir.normalize().scale(1.2);
+                    le.push(dir.x, 0.45, dir.z); // heavy knockback
+                }
+            }
+            return ok;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this);
+            if (level().isClientSide || !(level() instanceof ServerLevel sl)) return;
+            LivingEntity target = getTarget();
+
+            // Smash defensive works blocking the way (cheval / wall brick).
+            if (--smashCooldown <= 0) {
+                smashCooldown = 20;
+                BlockPos work = com.teo.villagersoldiers.block.DefenseWorks.nearest(sl, position(), 3.4);
+                if (work != null && target != null
+                        && Vec3.atCenterOf(work).distanceTo(target.position()) < distanceTo(target)) {
+                    swing(InteractionHand.MAIN_HAND);
+                    com.teo.villagersoldiers.block.DefenseWorks.damage(sl, work, 60.0f, this);
+                    sl.sendParticles(ParticleTypes.EXPLOSION, work.getX() + 0.5, work.getY() + 0.8,
+                            work.getZ() + 0.5, 6, 0.4, 0.4, 0.4, 0.1);
+                    playSound(SoundEvents.IRON_GOLEM_ATTACK, 1.0f, 0.6f);
+                }
+            }
+
+            // Charging dash: 6-16 blocks out, slam on contact.
+            if (dashTicks > 0) {
+                dashTicks--;
+                if (target != null && !dashHitDone && distanceTo(target) < 2.4) {
+                    dashHitDone = true;
+                    target.hurt(damageSources().mobAttack(this), 14.0f);
+                    Vec3 dir = target.position().subtract(position());
+                    if (dir.lengthSqr() > 0.01) {
+                        dir = dir.normalize().scale(1.7);
+                        target.push(dir.x, 0.65, dir.z);
+                    }
+                    playSound(SoundEvents.IRON_GOLEM_ATTACK, 1.2f, 0.8f);
+                }
+            } else if (--dashCooldown <= 0) {
+                dashCooldown = 40; // retry check
+                if (target != null && onGround()) {
+                    double dist = distanceTo(target);
+                    if (dist >= 6 && dist <= 16 && getSensing().hasLineOfSight(target)) {
+                        Vec3 dir = target.position().subtract(position());
+                        dir = new Vec3(dir.x, 0, dir.z).normalize().scale(1.15);
+                        setDeltaMovement(dir.x, 0.38, dir.z);
+                        dashTicks = 14;
+                        dashHitDone = false;
+                        dashCooldown = 160; // 8s between charges
+                        playSound(SoundEvents.IRON_GOLEM_STEP, 1.2f, 0.6f);
+                    }
+                }
+            }
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            spawnAtLocation(Items.COBBLESTONE, 3 + random.nextInt(3));
         }
     }
 
@@ -698,6 +1052,7 @@ public final class UndeadLegion {
             soldiers.sort(Comparator.comparingDouble(this::distanceToSqr));
             for (VillagerSoldierEntity s : soldiers) {
                 if (s.soldierClass() == SoldierClass.HEALER
+                        || s.soldierClass() == SoldierClass.PRIEST
                         || s.soldierClass() == SoldierClass.ARCHER
                         || s.soldierClass() == SoldierClass.CROSSBOWMAN) {
                     setTarget(s);

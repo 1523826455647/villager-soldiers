@@ -170,6 +170,8 @@ public final class WildMonsterSpawner {
             for (int i = 0; i < 2; i++) comp.add(VillagerSoldiers.SKELETON_CROSSBOWMAN.get());
             comp.add(VillagerSoldiers.WITCH_PRIEST.get());
             if (sl.random.nextDouble() < 0.20) comp.add(VillagerSoldiers.ZOMBIE_ELITE.get());
+            if (sl.random.nextDouble() < 0.25) comp.add(VillagerSoldiers.ZOMBIE_SAPPER.get());
+            if (sl.random.nextDouble() < 0.15) comp.add(VillagerSoldiers.WITCH_MAGE.get());
         } else {
             for (int i = 0; i < 3; i++) comp.add(EntityType.PILLAGER);
             for (int i = 0; i < 2; i++) comp.add(EntityType.VINDICATOR);

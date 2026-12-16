@@ -14,6 +14,7 @@ import net.minecraft.client.renderer.entity.SpiderRenderer;
 import net.minecraft.client.renderer.entity.ZombieVillagerRenderer;
 import net.minecraft.client.renderer.entity.WitherSkeletonRenderer;
 import net.minecraft.client.renderer.entity.PillagerRenderer;
+import net.minecraft.client.renderer.entity.IronGolemRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.resources.ResourceLocation;
 import com.teo.villagersoldiers.entity.UndeadLegion;
@@ -23,6 +24,7 @@ public class ClientSetup {
         var bus = FMLJavaModLoadingContext.get().getModEventBus();
         bus.addListener(ClientSetup::onClientSetup);
         bus.addListener(ClientSetup::onRenderers);
+        bus.addListener(ClientSetup::onLayerDefinitions);
     }
     private static void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
@@ -40,6 +42,7 @@ public class ClientSetup {
         event.registerEntityRenderer(VillagerSoldiers.KNIGHT.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.AMMO_RUNNER.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.CROSSBOWMAN.get(), SoldierRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.PRIEST.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.ZOMBIE_INFANTRY.get(), ZombieInfantryRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.SKELETON_CROSSBOWMAN.get(), SkeletonCrossbowmanRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.WITCH_PRIEST.get(), WitchPriestRenderer::new);
@@ -49,6 +52,14 @@ public class ClientSetup {
         event.registerEntityRenderer(VillagerSoldiers.ZOMBIE_ELITE.get(), ZombieEliteRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.LICH_KING.get(), LichKingRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.PILLAGER_CAPTAIN.get(), PillagerCaptainRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.ZOMBIE_SAPPER.get(), ZombieSapperRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.WITCH_MAGE.get(), WitchMageRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.STONE_GOLEM.get(), StoneGolemRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.TANK.get(), TankRenderer::new);
+    }
+
+    private static void onLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
+        event.registerLayerDefinition(TankRenderer.LAYER, TankRenderer.TankModel::createBodyLayer);
     }
 
     static class ZombieInfantryRenderer extends ZombieRenderer {
@@ -100,6 +111,24 @@ public class ClientSetup {
     static class PillagerCaptainRenderer extends PillagerRenderer {
         PillagerCaptainRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
         // Vanilla pillager texture; captain reads via banner + iron armor + axe + name.
+    }
+    static class ZombieSapperRenderer extends ZombieRenderer {
+        private static final ResourceLocation TEX =
+                new ResourceLocation("villagersoldiers", "textures/entity/zombie_sapper.png");
+        ZombieSapperRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.Zombie e) { return TEX; }
+    }
+    static class WitchMageRenderer extends WitchRenderer {
+        private static final ResourceLocation TEX =
+                new ResourceLocation("villagersoldiers", "textures/entity/witch_mage.png");
+        WitchMageRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.Witch e) { return TEX; }
+    }
+    static class StoneGolemRenderer extends IronGolemRenderer {
+        private static final ResourceLocation TEX =
+                new ResourceLocation("villagersoldiers", "textures/entity/stone_golem.png");
+        StoneGolemRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.animal.IronGolem e) { return TEX; }
     }
     static class SpiderScoutRenderer extends SpiderRenderer {
         private static final ResourceLocation TEX =

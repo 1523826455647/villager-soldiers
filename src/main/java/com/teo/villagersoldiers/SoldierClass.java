@@ -9,7 +9,11 @@ public enum SoldierClass {
     PATROL("patrol", 24.0, 6.0, 0.36, 2.5, 0.6),
     KNIGHT("knight", 60.0, 9.0, 0.32, 4.0, 0.8),
     AMMO_RUNNER("ammo_runner", 20.0, 2.0, 0.34, 2.0, 0.2),
-    CROSSBOWMAN("crossbowman", 22.0, 3.0, 0.31, 2.0, 0.6);
+    CROSSBOWMAN("crossbowman", 22.0, 3.0, 0.31, 2.0, 0.6),
+    // Priest (v3.0.0): HP 24, magic book, AoE heal + Goddess triple spear.
+    // Heal (2 HP / 4s) and spear damage (5, undead 10) are fixed by spec and
+    // do not scale with level; only max health grows (+2/level).
+    PRIEST("priest", 24.0, 2.0, 0.31, 2.0, 0.5);
 
     public final String id;
     public final double baseHealth;

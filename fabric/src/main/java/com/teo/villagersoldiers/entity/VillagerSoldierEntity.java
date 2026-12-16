@@ -83,7 +83,7 @@ import java.util.UUID;
 
 /**
  * Villager soldier (Fabric 1.21.1 port of the Forge v2.6.0 entity).
- * Nine classes share this class; the class is fixed by the entity type
+ * Ten classes share this class; the class is fixed by the entity type
  * factory in {@link Reg}. Inventory layout: 0 weapon, 1-4 armor
  * (head/chest/legs/feet), 5 offhand, 6-14 backpack. Equipment slots
  * share the very same ItemStacks as inventory slots 0-5; on death
@@ -151,6 +151,10 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     private int chargeWindow = 0;
     private int counterCooldown = 0;
     private int sweepCooldownTicks = 0; // 100 ticks = 5s per swordsman
+    // Priest (v3.0.0): Goddess's three spears volley state.
+    private int priestSpearCooldown = 0; // 70 ticks = 3.5s between volleys
+    private int priestShotsLeft = 0;
+    private int priestShotTimer = 0;
 
     public VillagerSoldierEntity(EntityType<? extends VillagerSoldierEntity> type, Level level, SoldierClass cls) {
         super(type, level);
@@ -347,14 +351,27 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                 inventory.setItem(6, new ItemStack(Items.BREAD, 8));
             }
             case ARCHER -> {
-                inventory.setItem(0, new ItemStack(Items.BOW));
+                inventory.setItem(0, new ItemStack(com.teo.villagersoldiers.Reg.HUNTER_LONGBOW));
                 setArmor(Items.CHAINMAIL_HELMET, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, Items.CHAINMAIL_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.BREAD, 8));
             }
             case HEALER -> {
+                inventory.setItem(0, new ItemStack(com.teo.villagersoldiers.Reg.HEALER_STAFF));
                 setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.GOLDEN_APPLE, 2));
                 inventory.setItem(7, new ItemStack(Items.BREAD, 8));
+            }
+            case PRIEST -> {
+                // Magic book + full Goddess's Blessing set (defense 12),
+                // so the heal radius is 20 and undead damage is cut 25%
+                // until a piece is swapped out in the GUI.
+                inventory.setItem(0, new ItemStack(com.teo.villagersoldiers.Reg.MAGIC_BOOK));
+                inventory.setItem(1, new ItemStack(com.teo.villagersoldiers.Reg.GODDESS_MITRE));
+                inventory.setItem(2, new ItemStack(com.teo.villagersoldiers.Reg.GODDESS_ROBE));
+                inventory.setItem(3, new ItemStack(com.teo.villagersoldiers.Reg.GODDESS_LEGGINGS));
+                inventory.setItem(4, new ItemStack(com.teo.villagersoldiers.Reg.GODDESS_BOOTS));
+                inventory.setItem(6, new ItemStack(Items.BREAD, 8));
+                inventory.setItem(7, new ItemStack(Items.GOLDEN_APPLE, 1));
             }
             case CROSSBOWMAN -> {
                 // Piercing I crossbow, full chainmail, NO shield (explicit).
@@ -475,6 +492,11 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         if (soldierClass == SoldierClass.HEALER) {
             goalSelector.addGoal(3, new HealAlliesGoal());
             goalSelector.addGoal(4, new FleeGoal());
+        } else if (soldierClass == SoldierClass.PRIEST) {
+            // Area heal has no MOVE/LOOK flags, so it runs alongside the
+            // spear combat goal (priest heals while fighting).
+            goalSelector.addGoal(3, new PriestHealGoal());
+            goalSelector.addGoal(3, new PriestCombatGoal());
         } else if (soldierClass == SoldierClass.AMMO_RUNNER) {
             goalSelector.addGoal(2, new FleeGoal()); // dodge first, haul second
             goalSelector.addGoal(3, new AmmoRunGoal());
@@ -744,6 +766,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         if (castingTicks > 0) castingTicks--;
         if (alarmCooldown > 0) alarmCooldown--;
         if (sweepCooldownTicks > 0) sweepCooldownTicks--;
+        if (priestSpearCooldown > 0) priestSpearCooldown--;
         if (alarmLeashTicks > 0) alarmLeashTicks--;
         if (supplyCooldown > 0) supplyCooldown--;
         if (ammoCooldown > 0) ammoCooldown--;
@@ -817,7 +840,10 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         // Reliable target acquisition (mounted riders can fail vanilla
         // sight checks): normal scan 24, mop-up scan 64 leashed to post.
         if (!retreating && !isNonCombat() && getTarget() == null && tickCount % 10 == 0) {
-            List<Mob> foes = scanFoes(pursuing ? PURSUIT_RADIUS : 24, pursuing);
+            // hunter longbow archers scan to 34 so the 32-block range is usable (v2.7)
+            // priest spear range is 28, so scan a little beyond it
+            List<Mob> foes = scanFoes(pursuing ? PURSUIT_RADIUS
+                    : (hasLongbow() ? 34 : (soldierClass == SoldierClass.PRIEST ? 30 : 24)), pursuing);
             if (!foes.isEmpty()) setTarget(foes.get(0));
         }
         // Alarm: an engaged soldier calls guard/patrol allies within 48.
@@ -1079,6 +1105,13 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
+        // Goddess's Blessing full set (v3.0.0): undead attackers deal
+        // 25% less damage to the wearer.
+        if (amount > 0 && Reg.hasFullGoddessSet(this)
+                && source.getEntity() instanceof LivingEntity attacker
+                && Reg.isUndead(attacker)) {
+            amount *= 0.75f;
+        }
         boolean wasBlocking = isBlocking();
         boolean result = super.hurt(source, amount);
         if (level().isClientSide) return result;
@@ -1356,15 +1389,138 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             float amount = (float) Math.min(healAmount(), target.getMaxHealth() - target.getHealth());
             target.heal(amount);
             getLookControl().setLookAt(target);
-            if (level() instanceof ServerLevel sl)
+            if (level() instanceof ServerLevel sl) {
                 sl.sendParticles(ParticleTypes.HEART, target.getX(), target.getY() + 1.8, target.getZ(),
                         5, 0.3, 0.3, 0.3, 0.05);
+                // Healer staff (v2.7): golden sparkles around staff + ally
+                if (getMainHandItem().is(com.teo.villagersoldiers.Reg.HEALER_STAFF)) {
+                    sl.sendParticles(ParticleTypes.END_ROD, getX(), getY() + 1.6, getZ(), 12, 0.35, 0.45, 0.35, 0.03);
+                    sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, target.getX(), target.getY() + 1.2, target.getZ(), 8, 0.4, 0.6, 0.4, 0.02);
+                    level().playSound(null, blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.NEUTRAL, 0.7f, 1.3f);
+                }
+            }
             level().playSound(null, target.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP,
                     SoundSource.NEUTRAL, 0.5f, 1.4f);
             castingTicks = 24;
             addXp(Math.max(1, Math.round(amount * 2)));
             healCooldown = 60; // 3s, single target only
         }
+    }
+
+
+    /**
+     * Priest area heal (v3.0.0): every ally (soldiers, villagers,
+     * non-hostile players, including the priest) within radius heals
+     * 2 HP, 4s cooldown. Radius 16, or 20 in the full Goddess set.
+     */
+    class PriestHealGoal extends Goal {
+        @Override public boolean canUse() { return healCooldown <= 0; }
+        @Override public void tick() {
+            if (healCooldown > 0) return;
+            double radius = Reg.hasFullGoddessSet(VillagerSoldierEntity.this) ? 20.0 : 16.0;
+            List<LivingEntity> allies = level().getEntitiesOfClass(LivingEntity.class,
+                    getBoundingBox().inflate(radius),
+                    e -> (e instanceof VillagerSoldierEntity || e instanceof Player || e instanceof Villager)
+                            && !(e instanceof Player hp && isHostileTo(hp))
+                            && e.isAlive() && e.getHealth() < e.getMaxHealth()
+                            && distanceToSqr(e) <= radius * radius);
+            if (allies.isEmpty()) { healCooldown = 20; return; }
+            double totalHealed = 0;
+            for (LivingEntity ally : allies) {
+                float amount = Math.min(2.0f, ally.getMaxHealth() - ally.getHealth());
+                ally.heal(amount);
+                totalHealed += amount;
+                if (level() instanceof ServerLevel sl) {
+                    sl.sendParticles(ParticleTypes.HEART, ally.getX(), ally.getY() + 1.8, ally.getZ(),
+                            3, 0.3, 0.3, 0.3, 0.05);
+                    sl.sendParticles(ParticleTypes.END_ROD, ally.getX(), ally.getY() + 1.2, ally.getZ(),
+                            6, 0.35, 0.5, 0.35, 0.02);
+                }
+            }
+            if (level() instanceof ServerLevel sl)
+                sl.sendParticles(ParticleTypes.END_ROD, getX(), getY() + 1.6, getZ(),
+                        16, 0.4, 0.5, 0.4, 0.03);
+            level().playSound(null, blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME,
+                    SoundSource.NEUTRAL, 0.8f, 1.2f);
+            castingTicks = 24;
+            addXp(Math.max(1, Math.min(8, (int) Math.round(totalHealed))));
+            healCooldown = 80; // 4s
+        }
+    }
+
+    /**
+     * Priest combat (v3.0.0): the Goddess's three spears. Every 3.5s a
+     * volley of three light-spear beams, range 28; each spear deals 5
+     * magic damage, doubled to 10 against undead (humanoids take the
+     * plain 5). Spears are spaced 12 ticks apart so each lands outside
+     * the target's 10-tick post-hit invulnerability window instead of
+     * being swallowed by it. Kites inside 8 blocks like the archer.
+     */
+    class PriestCombatGoal extends Goal {
+        PriestCombatGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        // Without this, Mob.serverAiStep only ticks the goal every other
+        // tick and the 12-tick spear spacing stretches to ~20 ticks
+        // (measured on the test server); the volley timing is spec'd.
+        @Override public boolean requiresUpdateEveryTick() { return true; }
+        @Override public boolean canUse() {
+            LivingEntity t = getTarget();
+            return t != null && t.isAlive() && eatingTicks <= 0;
+        }
+        @Override public void stop() { priestShotsLeft = 0; }
+        @Override public void tick() {
+            LivingEntity t = getTarget();
+            if (t == null || !t.isAlive()) { priestShotsLeft = 0; return; }
+            double dist = distanceTo(t);
+            getLookControl().setLookAt(t, 30f, 30f);
+            if (dist < 8) {
+                Vec3 away = position().subtract(t.position()).normalize().scale(10).add(position());
+                if (getMode() == MODE_GUARD || getMode() == MODE_PATROL) {
+                    Vec3 guard = Vec3.atCenterOf(getGuardPos());
+                    if (away.distanceTo(guard) > 32)
+                        away = guard.add(away.subtract(guard).normalize().scale(32));
+                }
+                getNavigation().moveTo(away.x, away.y, away.z, 1.2);
+            } else if (dist > 24) {
+                getNavigation().moveTo(t, 1.1);
+            } else getNavigation().stop();
+
+            if (priestShotsLeft > 0) {
+                if (dist > 32 || !hasLineOfSight(t)) { priestShotsLeft = 0; return; }
+                if (priestShotTimer-- <= 0) {
+                    fireHolySpear(t);
+                    priestShotsLeft--;
+                    priestShotTimer = 11; // next spear 12 ticks later
+                }
+            } else if (priestSpearCooldown <= 0 && dist <= 28 && hasLineOfSight(t)) {
+                priestSpearCooldown = 70; // 3.5s volley period
+                priestShotsLeft = 2;
+                priestShotTimer = 11;
+                level().playSound(null, blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
+                        SoundSource.NEUTRAL, 0.9f, 1.4f);
+                fireHolySpear(t); // first of the three
+            }
+        }
+    }
+
+    /** One light-spear beam: 5 magic damage, 10 against undead. */
+    private void fireHolySpear(LivingEntity target) {
+        swing(InteractionHand.MAIN_HAND);
+        castingTicks = 16;
+        float damage = Reg.isUndead(target) ? 10.0f : 5.0f;
+        if (level() instanceof ServerLevel sl) {
+            Vec3 from = position().add(0, 1.5, 0);
+            Vec3 to = target.position().add(0, target.getBbHeight() * 0.6, 0);
+            int steps = Math.max(4, (int) (from.distanceTo(to) * 2));
+            for (int i = 1; i <= steps; i++) {
+                Vec3 pos = from.lerp(to, (double) i / steps);
+                sl.sendParticles(ParticleTypes.END_ROD, pos.x, pos.y, pos.z, 1, 0, 0, 0, 0);
+            }
+            sl.sendParticles(ParticleTypes.END_ROD, to.x, to.y, to.z, 10, 0.3, 0.4, 0.3, 0.05);
+            sl.sendParticles(ParticleTypes.FLAME, to.x, to.y, to.z, 4, 0.2, 0.3, 0.2, 0.02);
+        }
+        level().playSound(null, blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME,
+                SoundSource.NEUTRAL, 0.6f, 1.7f);
+        target.hurt(damageSources().indirectMagic(this, this), damage);
     }
 
     class FleeGoal extends Goal {
@@ -1396,7 +1552,13 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         }
     }
 
-    /** Archer: kite inside 8 blocks, shoot to 24, cooldown shrinks with level. */
+    /** Hunter longbow in main hand or weapon slot (v2.7). */
+    boolean hasLongbow() {
+        return getMainHandItem().is(com.teo.villagersoldiers.Reg.HUNTER_LONGBOW)
+                || inventory.getItem(0).is(com.teo.villagersoldiers.Reg.HUNTER_LONGBOW);
+    }
+
+    /** Archer: kite inside 8 blocks, shoot to 24 (32 with hunter longbow). */
     class ArcherGoal extends Goal {
         private int shootCooldown = 0;
         ArcherGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
@@ -1418,12 +1580,16 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                         away = guard.add(away.subtract(guard).normalize().scale(32));
                 }
                 getNavigation().moveTo(away.x, away.y, away.z, 1.2);
-            } else if (dist > 22) {
+            } else if (dist > (hasLongbow() ? 30 : 22)) {
                 getNavigation().moveTo(t, 1.1);
             } else getNavigation().stop();
             if (shootCooldown > 0) shootCooldown--;
-            if (dist <= 24 && shootCooldown <= 0 && hasLineOfSight(t)) {
-                shootArrow(t, 1.6f, 4.0f, arrowDamage() / 2.0);
+            // Hunter longbow (v2.7): range 24 -> 32, velocity 1.6 -> 2.2,
+            // tighter spread; base damage scaled so dealt damage is unchanged.
+            boolean longbow = hasLongbow();
+            if (dist <= (longbow ? 32 : 24) && shootCooldown <= 0 && hasLineOfSight(t)) {
+                shootArrow(t, longbow ? 2.2f : 1.6f, longbow ? 2.0f : 4.0f,
+                        arrowDamage() / (longbow ? 2.75 : 2.0));
                 shootCooldown = Math.max(25, 45 - getSoldierLevel());
             }
         }
@@ -1435,7 +1601,8 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         double dy = target.getY(0.6) - arrow.getY();
         double dz = target.getZ() - getZ();
         double horiz = Math.sqrt(dx * dx + dz * dz);
-        arrow.shoot(dx, dy + horiz * 0.12, dz, velocity, inaccuracy);
+        // longbow (velocity 2.2): quadratic drop compensation for 32-block shots
+        arrow.shoot(dx, dy + (velocity > 2.0f ? horiz * horiz / 190.0 : horiz * 0.12), dz, velocity, inaccuracy);
         arrow.setBaseDamage(baseDamage); // dealt damage = base * velocity factor
         arrow.setCritArrow(true);
         level().addFreshEntity(arrow);
@@ -1931,7 +2098,8 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                 List<VillagerSoldierEntity> healers = level().getEntitiesOfClass(
                         VillagerSoldierEntity.class, getBoundingBox().inflate(64),
                         a -> a != VillagerSoldierEntity.this && a.isAlive()
-                                && a.soldierClass == SoldierClass.HEALER);
+                                && (a.soldierClass == SoldierClass.HEALER
+                                        || a.soldierClass == SoldierClass.PRIEST));
                 if (!healers.isEmpty()) {
                     healers.sort((a, b) -> Double.compare(distanceToSqr(a), distanceToSqr(b)));
                     dest = healers.get(0).position();

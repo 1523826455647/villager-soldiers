@@ -176,7 +176,12 @@ public class VillageLifeHandler {
             int amount = level >= 5 ? 3 : level >= 3 ? 2 : 1;    // 8-24 bread/day
             out.add(new ItemStack(Items.BREAD, amount));
         } else if (prof == VillagerProfession.WEAPONSMITH) {
-            if (cycle % 4 == 3) out.add(new ItemStack(Items.IRON_SWORD)); // 1 sword/day
+            // v2.7: special weapons join the rotation (longbow, then staff)
+            if (cycle % 8 == 7) out.add(new ItemStack(
+                    com.teo.villagersoldiers.VillagerSoldiers.HEALER_STAFF.get()));
+            else if (cycle % 8 == 3) out.add(new ItemStack(
+                    com.teo.villagersoldiers.VillagerSoldiers.HUNTER_LONGBOW.get()));
+            else if (cycle % 4 == 3) out.add(new ItemStack(Items.IRON_SWORD)); // ~1 sword/day
             else out.add(new ItemStack(Items.ARROW, 4 + 2 * level));      // arrows otherwise
         } else if (prof == VillagerProfession.TOOLSMITH) {
             ItemStack[] rotation = {new ItemStack(Items.IRON_AXE),
@@ -287,6 +292,65 @@ public class VillageLifeHandler {
         }
     }
 
+    // ---------------- Artisan repair (v2.8) ----------------
+    /**
+     * Mason villagers are the village artisans: they walk to the most
+     * damaged cheval / wall brick within 24 blocks and repair it
+     * (5 HP/s, faster for higher-level masons). They stop and keep
+     * clear while enemies are within 8 blocks.
+     */
+    private static void tickArtisans(MinecraftServer server) {
+        TRACKED_VILLAGERS.removeIf(v -> !v.isAlive());
+        for (Villager v : TRACKED_VILLAGERS) {
+            if (v.isBaby() || v.getVillagerData().getProfession() != VillagerProfession.MASON)
+                continue;
+            if (!(v.level() instanceof ServerLevel level)) continue;
+            boolean danger = !level.getEntitiesOfClass(Mob.class, v.getBoundingBox().inflate(8),
+                    e -> e.isAlive() && e instanceof Enemy
+                            && !(e instanceof VillagerSoldierEntity)).isEmpty();
+            if (danger) continue;
+            // Repair a damaged tank first (v2.9).
+            java.util.List<com.teo.villagersoldiers.entity.TankEntity> tanks =
+                    level.getEntitiesOfClass(com.teo.villagersoldiers.entity.TankEntity.class,
+                            v.getBoundingBox().inflate(24),
+                            e -> e.isAlive() && e.getHealth() < e.getMaxHealth());
+            if (!tanks.isEmpty()) {
+                tanks.sort(java.util.Comparator.comparingDouble(v::distanceToSqr));
+                com.teo.villagersoldiers.entity.TankEntity tank = tanks.get(0);
+                if (v.distanceTo(tank) > 3.5) {
+                    v.getNavigation().moveTo(tank, 0.9);
+                    continue;
+                }
+                v.getNavigation().stop();
+                v.getLookControl().setLookAt(tank, 30.0f, 30.0f);
+                tank.heal(5 + v.getVillagerData().getLevel());
+                v.swing(InteractionHand.MAIN_HAND);
+                level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                        tank.getX(), tank.getY() + 1.2, tank.getZ(), 4, 0.4, 0.3, 0.4, 0.02);
+                level.playSound(null, tank.blockPosition(), SoundEvents.ANVIL_USE,
+                        SoundSource.NEUTRAL, 0.25f, 1.4f);
+                continue;
+            }
+            BlockPos work = com.teo.villagersoldiers.block.DefenseWorks.mostDamaged(
+                    level, v.position(), 24);
+            if (work == null) continue;
+            Vec3 center = Vec3.atCenterOf(work);
+            if (v.position().distanceTo(center) > 3.0) {
+                v.getNavigation().moveTo(center.x, work.getY(), center.z, 0.9);
+                continue;
+            }
+            v.getNavigation().stop();
+            v.getLookControl().setLookAt(center.x, center.y, center.z);
+            int amount = 5 + v.getVillagerData().getLevel(); // 6-10 HP/s
+            if (com.teo.villagersoldiers.block.DefenseWorks.repair(level, work, amount) > 0) {
+                v.swing(InteractionHand.MAIN_HAND);
+                level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                        center.x, center.y + 0.6, center.z, 4, 0.3, 0.3, 0.3, 0.02);
+                level.playSound(null, work, SoundEvents.ANVIL_USE, SoundSource.NEUTRAL, 0.25f, 1.4f);
+            }
+        }
+    }
+
     private static int serverTicks = 0;
 
     public static void onServerTick(TickEvent.ServerTickEvent event) {
@@ -295,7 +359,7 @@ public class VillageLifeHandler {
         if (++serverTicks % 20 == 0) {
             scanMilitiaThreats();
             MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
-            if (server != null) tickProduction(server);
+            if (server != null) { tickProduction(server); tickArtisans(server); }
         }
     }
 }

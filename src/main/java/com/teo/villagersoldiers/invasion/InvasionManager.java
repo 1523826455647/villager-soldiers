@@ -135,6 +135,7 @@ public final class InvasionManager {
             }
             case 2 -> { // siege
                 add(comp, VillagerSoldiers.CREEPER_BOMBER.get(), 2 + ch);
+                add(comp, VillagerSoldiers.ZOMBIE_SAPPER.get(), 2 + ch); // v2.8 sappers bash works
                 add(comp, VillagerSoldiers.SKELETON_RIDER.get(), 2 + ch / 2);
                 add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 3 + extra / 2 + ch);
             }
@@ -146,6 +147,7 @@ public final class InvasionManager {
                 if (ch >= 1) add(comp, VillagerSoldiers.SKELETON_RIDER.get(), ch / 2);
                 add(comp, VillagerSoldiers.SPIDER_SCOUT.get(),
                         Math.min(MAX_SPIDER_SCOUTS, 2 + ch));
+                add(comp, VillagerSoldiers.WITCH_MAGE.get(), 1); // v2.8 golem summoner
             }
         }
         return comp;

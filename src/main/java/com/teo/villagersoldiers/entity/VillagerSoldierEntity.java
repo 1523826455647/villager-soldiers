@@ -7,6 +7,7 @@ import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
 import com.teo.villagersoldiers.menu.SoldierMenu;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -34,6 +35,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.MobType;
 import net.minecraft.world.entity.SpawnGroupData;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -126,6 +128,11 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     private int chargeWindow = 0;
     private int counterCooldown = 0;
     private int sweepCooldownTicks = 0; // v2.4.1: per-swordsman sweep cooldown (100 ticks = 5s)
+    // Priest (v3.0.0): AoE heal pulse + Goddess triple spear volley state
+    private int priestHealCooldown = 0;
+    private int spearCooldown = 0;
+    private int spearShotsLeft = 0;
+    private int spearShotTimer = 0;
     private int ignoreTicks = 0;
     // Player aggression (v2.5.1, revised v2.6): a player who damages a
     // villager or a soldier is besieged by nearby soldiers until that
@@ -259,11 +266,14 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 inventory.setItem(6, new ItemStack(Items.BREAD, 8));
             }
             case ARCHER -> {
-                inventory.setItem(0, new ItemStack(Items.BOW));
+                inventory.setItem(0, new ItemStack(
+                        com.teo.villagersoldiers.VillagerSoldiers.HUNTER_LONGBOW.get()));
                 setArmor(Items.CHAINMAIL_HELMET, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, Items.CHAINMAIL_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.BREAD, 8));
             }
             case HEALER -> {
+                inventory.setItem(0, new ItemStack(
+                        com.teo.villagersoldiers.VillagerSoldiers.HEALER_STAFF.get()));
                 setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.GOLDEN_APPLE, 2));
                 inventory.setItem(7, new ItemStack(Items.BREAD, 8));
@@ -293,6 +303,16 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 inventory.setItem(6, new ItemStack(Items.COOKED_BEEF, 20));
                 inventory.setItem(8, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, 3));
                 inventory.setItem(9, new ItemStack(Items.GOLDEN_APPLE, 5));
+            }
+            case PRIEST -> {
+                // Magic book + full Goddess's Blessing set (defense 12) + bread
+                inventory.setItem(0, new ItemStack(
+                        com.teo.villagersoldiers.VillagerSoldiers.MAGIC_BOOK.get()));
+                setArmor(com.teo.villagersoldiers.VillagerSoldiers.GODDESS_MITRE.get(),
+                        com.teo.villagersoldiers.VillagerSoldiers.GODDESS_ROBE.get(),
+                        com.teo.villagersoldiers.VillagerSoldiers.GODDESS_LEGGINGS.get(),
+                        com.teo.villagersoldiers.VillagerSoldiers.GODDESS_BOOTS.get());
+                inventory.setItem(6, new ItemStack(Items.BREAD, 8));
             }
             case ELITE -> {
                 inventory.setItem(0, new ItemStack(Items.DIAMOND_SWORD));
@@ -427,6 +447,8 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             goalSelector.addGoal(3, new ArcherGoal());
         } else if (soldierClass == SoldierClass.CROSSBOWMAN) {
             goalSelector.addGoal(3, new CrossbowGoal());
+        } else if (soldierClass == SoldierClass.PRIEST) {
+            goalSelector.addGoal(3, new PriestGoal());
         } else if (soldierClass == SoldierClass.PATROL || soldierClass == SoldierClass.KNIGHT) {
             goalSelector.addGoal(3, new PatrolCombatGoal());
         } else if (soldierClass == SoldierClass.CAVALRY) {
@@ -696,6 +718,10 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (castingTicks > 0) castingTicks--;
         if (alarmCooldown > 0) alarmCooldown--;
         if (sweepCooldownTicks > 0) sweepCooldownTicks--;
+        if (soldierClass == SoldierClass.PRIEST) {
+            if (spearCooldown > 0) spearCooldown--;
+            tickPriestHeal();
+        }
         if (alarmLeashTicks > 0) alarmLeashTicks--;
         if (supplyCooldown > 0) supplyCooldown--;
         if (ammoCooldown > 0) ammoCooldown--;
@@ -791,7 +817,9 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (!retreating && !isNonCombat() && getTarget() == null && tickCount % 10 == 0) {
             // normal scan 24; while mopping up after a fight, scan wider (64)
             // but only for enemies still within PURSUIT_RADIUS of the guard post
-            double scan = pursuing ? PURSUIT_RADIUS : 24;
+            // hunter longbow archers scan to 34 so the 32-block range is usable (v2.7)
+            double scan = pursuing ? PURSUIT_RADIUS
+                    : (soldierClass == SoldierClass.PRIEST ? 30 : (hasLongbow() ? 34 : 24));
             Vec3 guardCenter = Vec3.atCenterOf(getGuardPos());
             List<Mob> foes = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(scan),
                     e -> e instanceof Enemy && e.isAlive() && !(e instanceof VillagerSoldierEntity)
@@ -1222,13 +1250,153 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             float amount = (float) Math.min(healAmount(), target.getMaxHealth() - target.getHealth());
             target.heal(amount);
             getLookControl().setLookAt(target);
-            if (level() instanceof ServerLevel sl)
+            if (level() instanceof ServerLevel sl) {
                 sl.sendParticles(ParticleTypes.HEART, target.getX(), target.getY() + 1.8, target.getZ(), 5, 0.3, 0.3, 0.3, 0.05);
+                // Healer staff (v2.7): golden sparkles around staff + ally
+                if (getMainHandItem().is(com.teo.villagersoldiers.VillagerSoldiers.HEALER_STAFF.get())) {
+                    sl.sendParticles(ParticleTypes.END_ROD, getX(), getY() + 1.6, getZ(), 12, 0.35, 0.45, 0.35, 0.03);
+                    sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, target.getX(), target.getY() + 1.2, target.getZ(), 8, 0.4, 0.6, 0.4, 0.02);
+                    level().playSound(null, blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.NEUTRAL, 0.7f, 1.3f);
+                }
+            }
             level().playSound(null, target.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.NEUTRAL, 0.5f, 1.4f);
             castingTicks = 24;
             addXp(Math.max(1, Math.round(amount * 2)));
             healCooldown = 60; // 3s, single-target only (lowest HP ratio ally)
         }
+    }
+
+    /**
+     * Priest AoE heal (v3.0.0): every 4s, ALL injured allies (soldiers,
+     * villagers, non-hostile players, and the priest himself) within
+     * 16 blocks heal 2 HP; wearing the full Goddess's Blessing set
+     * extends the radius to 20. Runs from tick() so the aura keeps
+     * pulsing while the priest kites or casts spears. When nobody is
+     * injured it re-checks every 0.5s, so the first injury is answered
+     * quickly and the 4s cadence runs from that pulse.
+     */
+    private void tickPriestHeal() {
+        if (priestHealCooldown > 0) { priestHealCooldown--; return; }
+        double radius = com.teo.villagersoldiers.item.GoddessArmorItem.hasFullSet(this) ? 20.0 : 16.0;
+        List<LivingEntity> allies = level().getEntitiesOfClass(LivingEntity.class,
+                getBoundingBox().inflate(radius),
+                e -> (e instanceof VillagerSoldierEntity || e instanceof Player || e instanceof Villager)
+                        && !(e instanceof Player hp && isHostileTo(hp))
+                        && e.isAlive() && e.getHealth() < e.getMaxHealth()
+                        && distanceToSqr(e) <= radius * radius);
+        if (allies.isEmpty()) { priestHealCooldown = 10; return; }
+        for (LivingEntity ally : allies) {
+            ally.heal(2.0f);
+            if (level() instanceof ServerLevel sl) {
+                sl.sendParticles(ParticleTypes.HEART, ally.getX(), ally.getY() + 1.8, ally.getZ(),
+                        3, 0.3, 0.3, 0.3, 0.05);
+                sl.sendParticles(ParticleTypes.END_ROD, ally.getX(), ally.getY() + 1.2, ally.getZ(),
+                        6, 0.4, 0.6, 0.4, 0.02);
+            }
+        }
+        if (level() instanceof ServerLevel sl)
+            sl.sendParticles(ParticleTypes.END_ROD, getX(), getY() + 1.6, getZ(),
+                    16, 0.5, 0.5, 0.5, 0.03);
+        level().playSound(null, blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME,
+                SoundSource.NEUTRAL, 0.8f, 1.1f);
+        castingTicks = Math.max(castingTicks, 20);
+        addXp(2);
+        priestHealCooldown = 80; // 4s
+    }
+
+    /**
+     * Priest combat (v3.0.0): Goddess's triple spear. Every 3.5s a volley
+     * of three golden light spears is cast one after another (6 ticks
+     * apart) at the target, range 28. Each spear deals 5 damage, doubled
+     * to 10 against undead (MobType.UNDEAD: zombies, skeletons, ...);
+     * humanoids such as vindicators and witches take the plain 5.
+     * Armor still applies. The priest kites like an archer when pressed.
+     */
+    class PriestGoal extends Goal {
+        PriestGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        @Override public boolean canUse() {
+            return eatingTicks <= 0 && (spearShotsLeft > 0 || pickTarget() != null);
+        }
+        private LivingEntity pickTarget() {
+            LivingEntity cur = getTarget();
+            if (cur instanceof Player hp && isHostileTo(hp) && hp.isAlive()) return hp;
+            // A volley in flight stays on its target for all three spears
+            if (spearShotsLeft > 0 && cur != null && cur.isAlive() && cur instanceof Enemy) return cur;
+            LivingEntity best = null;
+            for (Mob e : level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(28),
+                    m -> m instanceof Enemy && m.isAlive() && !(m instanceof VillagerSoldierEntity)
+                            && !(ignoreTicks > 0 && m.getUUID().equals(ignoredTargetUUID))
+                            && distanceToSqr(m) <= 28 * 28)) {
+                if (best == null || distanceToSqr(e) < distanceToSqr(best)) best = e;
+            }
+            if (best != null) setTarget(best);
+            return best;
+        }
+        @Override public void tick() {
+            LivingEntity t = pickTarget();
+            if (t == null) { spearShotsLeft = 0; return; }
+            double dist = distanceTo(t);
+            getLookControl().setLookAt(t, 30f, 30f);
+            if (dist < 8) {
+                Vec3 away = position().subtract(t.position()).normalize().scale(10).add(position());
+                if (getMode() == MODE_GUARD || getMode() == MODE_PATROL) {
+                    Vec3 guard = Vec3.atCenterOf(getGuardPos());
+                    if (away.distanceTo(guard) > 32)
+                        away = guard.add(away.subtract(guard).normalize().scale(32));
+                }
+                getNavigation().moveTo(away.x, away.y, away.z, 1.2);
+            } else if (dist > 26 || !hasLineOfSight(t)) {
+                getNavigation().moveTo(t, 1.1);
+            } else getNavigation().stop();
+            // Start a volley: 3 spears, one every 6 ticks, next volley in 3.5s
+            if (spearShotsLeft <= 0 && spearCooldown <= 0
+                    && dist <= 28 && hasLineOfSight(t)) {
+                spearCooldown = 70; // 3.5s from the first spear
+                spearShotsLeft = 3;
+                spearShotTimer = 0;
+                level().playSound(null, blockPosition(), SoundEvents.ILLUSIONER_CAST_SPELL,
+                        SoundSource.NEUTRAL, 0.9f, 1.2f);
+            }
+            if (spearShotsLeft > 0) {
+                if (dist > 32 || !t.isAlive()) { spearShotsLeft = 0; return; }
+                if (spearShotTimer > 0) { spearShotTimer--; return; }
+                fireHolySpear(t);
+                spearShotsLeft--;
+                spearShotTimer = 6;
+            }
+        }
+    }
+
+    /** One golden light spear: beam particles from the priest to the target, then damage. */
+    private void fireHolySpear(LivingEntity target) {
+        swing(InteractionHand.MAIN_HAND);
+        castingTicks = Math.max(castingTicks, 16);
+        Vec3 from = position().add(0, 1.45, 0);
+        Vec3 to = target.position().add(0, target.getBbHeight() * 0.6, 0);
+        if (level() instanceof ServerLevel sl) {
+            DustParticleOptions gold = new DustParticleOptions(
+                    new org.joml.Vector3f(1.0f, 0.8f, 0.1f), 1.4f);
+            double len = from.distanceTo(to);
+            int steps = Math.max(4, (int) (len / 0.4));
+            for (int i = 0; i <= steps; i++) {
+                Vec3 p = from.lerp(to, (double) i / steps);
+                sl.sendParticles(gold, p.x, p.y, p.z, 1, 0, 0, 0, 0);
+                if (i % 3 == 0)
+                    sl.sendParticles(ParticleTypes.END_ROD, p.x, p.y, p.z, 1, 0.05, 0.05, 0.05, 0.01);
+            }
+        }
+        float dmg = target.getMobType() == MobType.UNDEAD ? 10.0f : 5.0f;
+        // Spears land 6 ticks apart; clear i-frames so each one counts in full
+        target.invulnerableTime = 0;
+        target.hurt(damageSources().mobAttack(this), dmg);
+        if (level() instanceof ServerLevel sl) {
+            sl.sendParticles(ParticleTypes.END_ROD, target.getX(), target.getY() + 1.0, target.getZ(),
+                    14, 0.35, 0.5, 0.35, 0.05);
+            sl.sendParticles(ParticleTypes.ENCHANT, target.getX(), target.getY() + 1.2, target.getZ(),
+                    8, 0.4, 0.5, 0.4, 0.05);
+        }
+        level().playSound(null, target.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME,
+                SoundSource.NEUTRAL, 0.9f, 1.6f);
     }
 
     class FleeGoal extends Goal {
@@ -1257,6 +1425,12 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         }
     }
 
+    /** Hunter longbow in main hand or weapon slot (v2.7). */
+    boolean hasLongbow() {
+        return getMainHandItem().is(com.teo.villagersoldiers.VillagerSoldiers.HUNTER_LONGBOW.get())
+                || inventory.getItem(0).is(com.teo.villagersoldiers.VillagerSoldiers.HUNTER_LONGBOW.get());
+    }
+
     class ArcherGoal extends Goal {
         private int shootCooldown = 0;
         ArcherGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
@@ -1281,16 +1455,21 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                         away = guard.add(away.subtract(guard).normalize().scale(32));
                 }
                 getNavigation().moveTo(away.x, away.y, away.z, 1.2);
-            } else if (dist > 22) {
+            } else if (dist > (hasLongbow() ? 30 : 22)) {
                 getNavigation().moveTo(t, 1.1);
             } else getNavigation().stop();
             if (shootCooldown > 0) shootCooldown--;
-            if (dist <= 24 && shootCooldown <= 0 && hasLineOfSight(t)) {
+            // Hunter longbow (v2.7): range 24 -> 32, arrow velocity 1.6 -> 2.2,
+            // tighter spread; base damage scaled so dealt damage is unchanged.
+            boolean longbow = hasLongbow();
+            if (dist <= (longbow ? 32 : 24) && shootCooldown <= 0 && hasLineOfSight(t)) {
                 Arrow arrow = new Arrow(level(), VillagerSoldierEntity.this);
                 double dx = t.getX() - getX(), dy = t.getY(0.6) - arrow.getY(), dz = t.getZ() - getZ();
                 double horiz = Math.sqrt(dx * dx + dz * dz);
-                arrow.shoot(dx, dy + horiz * 0.12, dz, 1.6f, 4.0f);
-                arrow.setBaseDamage(arrowDamage() / 2.0); // arrow damage = base * velocity factor
+                // longbow: quadratic drop compensation so 32-block shots land
+                arrow.shoot(dx, dy + (longbow ? horiz * horiz / 190.0 : horiz * 0.12), dz,
+                        longbow ? 2.2f : 1.6f, longbow ? 2.0f : 4.0f);
+                arrow.setBaseDamage(arrowDamage() / (longbow ? 2.75 : 2.0)); // arrow damage = base * velocity factor
                 arrow.setCritArrow(true);
                 level().addFreshEntity(arrow);
                 level().playSound(null, blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.NEUTRAL, 1.0f, 1.0f);
@@ -1622,7 +1801,8 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             BlockPos cratePos = null;
             List<VillagerSoldierEntity> healers = level().getEntitiesOfClass(VillagerSoldierEntity.class,
                     getBoundingBox().inflate(64),
-                    a -> a != VillagerSoldierEntity.this && a.isAlive() && a.soldierClass == SoldierClass.HEALER);
+                    a -> a != VillagerSoldierEntity.this && a.isAlive()
+                            && (a.soldierClass == SoldierClass.HEALER || a.soldierClass == SoldierClass.PRIEST));
             if (!healers.isEmpty()) {
                 healers.sort((a, b) -> Double.compare(distanceToSqr(a), distanceToSqr(b)));
                 dest = healers.get(0).position();

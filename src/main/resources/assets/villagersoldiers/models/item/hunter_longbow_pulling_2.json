@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/bow",
+  "textures": {
+    "layer0": "villagersoldiers:item/hunter_longbow_pulling_2"
+  }
+}

@@ -50,8 +50,9 @@ public class ChevalDeFriseBlockEntity extends BlockEntity {
      */
     public boolean damage(ServerLevel level, float amount, Entity breaker) {
         health = health() - Math.max(1, Math.round(amount));
-        boolean iron = getBlockState().getBlock() instanceof ChevalDeFriseBlock cheval
-                && cheval.isIron();
+        int tier = getBlockState().getBlock() instanceof ChevalDeFriseBlock cheval
+                ? cheval.tier() : 0;
+        boolean iron = tier >= 1;
         if (health > 0) {
             int stage = Math.min(9, (int) ((1.0 - (double) health / maxHealth()) * 10));
             level.destroyBlockProgress(breaker.getId(), worldPosition, stage);
@@ -73,7 +74,8 @@ public class ChevalDeFriseBlockEntity extends BlockEntity {
         level.levelEvent(2001, worldPosition,
                 net.minecraft.world.level.block.Block.getId(getBlockState()));
         drop(level, new ItemStack(Items.STICK, 2 + level.random.nextInt(3)));
-        if (iron) drop(level, new ItemStack(Items.IRON_NUGGET, 2 + level.random.nextInt(3)));
+        if (tier == 1) drop(level, new ItemStack(Items.IRON_NUGGET, 2 + level.random.nextInt(3)));
+        if (tier >= 2 && level.random.nextBoolean()) drop(level, new ItemStack(Items.DIAMOND));
         REGISTRY.remove(GlobalPos.of(level.dimension(), worldPosition));
         level.removeBlock(worldPosition, false);
         return true;
@@ -85,6 +87,18 @@ public class ChevalDeFriseBlockEntity extends BlockEntity {
                 worldPosition.getZ() + 0.5, stack);
         item.setDefaultPickUpDelay();
         level.addFreshEntity(item);
+    }
+
+    /** Artisan repair (v2.8); returns HP actually restored. */
+    public int repair(ServerLevel level, int amount) {
+        int before = health();
+        if (before >= maxHealth()) return 0;
+        health = Math.min(maxHealth(), before + amount);
+        int stage = health >= maxHealth() ? -1
+                : Math.min(9, (int) ((1.0 - (double) health / maxHealth()) * 10));
+        level.destroyBlockProgress(0, worldPosition, stage);
+        setChanged();
+        return health - before;
     }
 
     @Override

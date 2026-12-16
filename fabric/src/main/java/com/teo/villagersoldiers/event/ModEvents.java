@@ -231,12 +231,13 @@ public final class ModEvents {
         if (held.is(Items.NETHERITE_SWORD)) return Reg.KNIGHT;
         if (held.is(Items.DIAMOND_SWORD)) return Reg.ELITE;
         if (held.is(Items.IRON_SWORD)) return Reg.SOLDIER;
-        if (held.is(Items.BOW)) return Reg.ARCHER;
+        if (held.is(Items.BOW) || held.is(Reg.HUNTER_LONGBOW)) return Reg.ARCHER;
         if (held.is(Items.SADDLE)) return Reg.CAVALRY;
-        if (held.is(Items.GOLDEN_APPLE)) return Reg.HEALER;
+        if (held.is(Items.GOLDEN_APPLE) || held.is(Reg.HEALER_STAFF)) return Reg.HEALER;
         if (held.is(Items.COMPASS)) return Reg.PATROL;
         if (held.is(Items.ARROW)) return Reg.AMMO_RUNNER;
         if (held.is(Items.CROSSBOW)) return Reg.CROSSBOWMAN;
+        if (held.is(Reg.MAGIC_BOOK)) return Reg.PRIEST;
         return null;
     }
 
@@ -315,7 +316,10 @@ public final class ModEvents {
         }
         if (!(source.getEntity() instanceof VillagerSoldierEntity soldier)) return;
         int xp;
-        if (victim instanceof UndeadLegion.WitchPriest) xp = 30;
+        if (victim instanceof UndeadLegion.WitchMage) xp = 45;
+        else if (victim instanceof UndeadLegion.StoneGolem) xp = 60;
+        else if (victim instanceof UndeadLegion.ZombieSapper) xp = 25;
+        else if (victim instanceof UndeadLegion.WitchPriest) xp = 30;
         else if (victim instanceof UndeadLegion.SkeletonCrossbowman) xp = 20;
         else if (victim instanceof UndeadLegion.ZombieInfantry) xp = 15;
         else if (victim instanceof UndeadLegion.CreeperBomber) xp = 25;
@@ -367,6 +371,7 @@ public final class ModEvents {
             // blocking their path. Excluded: the bomber (blows works up instead),
             // flyers, wall-climbers, teleporters, the mounted skeleton rider.
             boolean canBash = !(monster instanceof UndeadLegion.CreeperBomber)
+                    && !(monster instanceof UndeadLegion.ZombieSapper)
                     && !(monster instanceof UndeadLegion.SkeletonRider)
                     && !(monster instanceof Vex)
                     && !(monster instanceof Blaze)
@@ -570,6 +575,7 @@ public final class ModEvents {
             }
             case 2 -> { // siege
                 add(comp, Reg.CREEPER_BOMBER, 2 + ch);
+                add(comp, Reg.ZOMBIE_SAPPER, 2 + ch); // v2.8
                 add(comp, Reg.SKELETON_RIDER, 2 + ch / 2);
                 add(comp, Reg.ZOMBIE_INFANTRY, 3 + extra / 2 + ch);
             }
@@ -580,6 +586,7 @@ public final class ModEvents {
                 if (ch >= 1) add(comp, Reg.SKELETON_CROSSBOWMAN, ch);
                 if (ch >= 1) add(comp, Reg.SKELETON_RIDER, ch / 2);
                 add(comp, Reg.SPIDER_SCOUT, Math.min(MAX_SPIDER_SCOUTS, 2 + ch));
+                add(comp, Reg.WITCH_MAGE, 1); // v2.8
             }
         }
         return comp;

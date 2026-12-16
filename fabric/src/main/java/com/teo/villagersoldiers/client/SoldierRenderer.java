@@ -18,7 +18,7 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Renderer for all nine soldier classes: player-style humanoid model with
+ * Renderer for all ten soldier classes: player-style humanoid model with
  * armor + held-item layers, texture chosen by soldier class
  * (textures/entity/&lt;class id&gt;.png).
  *
@@ -75,7 +75,8 @@ public class SoldierRenderer extends MobRenderer<VillagerSoldierEntity, SoldierR
             boolean aimingBow = usingMain && mainHand.getItem() instanceof BowItem;
             boolean crossbow = mainHand.getItem() instanceof CrossbowItem
                     && (usingMain || CrossbowItem.isCharged(mainHand));
-            boolean casting = entity.soldierClass() == SoldierClass.HEALER && attackTime > 0.0f;
+            boolean casting = (entity.soldierClass() == SoldierClass.HEALER
+                    || entity.soldierClass() == SoldierClass.PRIEST) && attackTime > 0.0f;
 
             if (blocking) {
                 // Shield arm raised in front of chest, main arm pulled back ready.
