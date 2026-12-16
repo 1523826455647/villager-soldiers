@@ -645,6 +645,16 @@ public final class UndeadLegion {
                     .add(Attributes.FOLLOW_RANGE, 64.0);
         }
 
+        /**
+         * Sit on the skeleton horse like a player: vanilla Player overrides
+         * this to -0.35 while the Entity default is 0, which left the rider
+         * hovering above the saddle (same fix as villager cavalry in 2.6.3).
+         */
+        @Override
+        public double getMyRidingOffset() {
+            return -0.35;
+        }
+
         @Override
         public void reassessWeaponGoal() {
         }

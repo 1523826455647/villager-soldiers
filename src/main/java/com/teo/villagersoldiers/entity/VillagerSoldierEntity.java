@@ -27,6 +27,7 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -44,6 +45,8 @@ import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.animal.horse.Horse;
+import net.minecraft.world.entity.vehicle.AbstractMinecart;
+import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Evoker;
 import net.minecraft.world.entity.monster.Monster;
@@ -54,6 +57,8 @@ import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ArmorItem;
+import net.minecraft.world.item.BoatItem;
+import net.minecraft.world.item.MinecartItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -375,6 +380,17 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         return d;
     }
 
+    /**
+     * Sit on the saddle like a player: vanilla Player overrides this to
+     * -0.35 while the Entity default is 0, which left cavalry hovering
+     * above the horse. Same value also seats soldiers correctly in
+     * boats/minecarts.
+     */
+    @Override
+    public double getMyRidingOffset() {
+        return -0.35;
+    }
+
     public void spawnHorse() {
         if (!(level() instanceof ServerLevel sl) || isPassenger()) return;
         Horse horse = EntityType.HORSE.create(sl);
@@ -540,6 +556,131 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         }
     }
 
+
+    // Boat/minecart trap escape (v2.6.2): a soldier stuffed into a boat
+    // or minecart struggles free after 3s; the vehicle breaks into its
+    // item (container contents spill too) instead of deleting it, and
+    // the player who trapped him is treated as an attacker - nearby
+    // soldiers besiege them until death, same as hitting a villager.
+    // A cavalry horse caught the same way is freed too, whether the
+    // rider is still on it or it was taken alone.
+    private long trapStartTime = -1;
+    private UUID trapperUUID = null;
+    private UUID trappedVehicleUUID = null;
+
+    private static boolean isTrapVehicle(Entity e) {
+        return e instanceof Boat || e instanceof AbstractMinecart;
+    }
+
+    private void tickTrapEscape() {
+        Entity vehicle = getVehicle();
+        Entity trap = null;
+        if (isTrapVehicle(vehicle)) trap = vehicle;
+        else if (vehicle instanceof Horse horse && isTrapVehicle(horse.getVehicle()))
+            trap = horse.getVehicle();
+        else if (trappedVehicleUUID != null || tickCount % 10 == 0) {
+            // Any soldier frees a trapped horse nearby (cavalry scans
+            // wider - it is usually his own mount being taken).
+            double radius = soldierClass == SoldierClass.CAVALRY ? 48 : 32;
+            for (Horse horse : level().getEntitiesOfClass(Horse.class,
+                    getBoundingBox().inflate(radius), h -> isTrapVehicle(h.getVehicle()))) {
+                trap = horse.getVehicle();
+                break;
+            }
+        } else return; // between scans, keep current trap state
+        if (trap == null) {
+            trapStartTime = -1;
+            trapperUUID = null;
+            trappedVehicleUUID = null;
+            return;
+        }
+        if (!trap.getUUID().equals(trappedVehicleUUID)) {
+            trappedVehicleUUID = trap.getUUID();
+            trapStartTime = level().getGameTime();
+            trapperUUID = null;
+        }
+        // Who stuffed him in? A co-passenger player first, else the
+        // nearest survival player - creative/spectator are ignored.
+        if (trapperUUID == null) {
+            for (Entity passenger : trap.getPassengers()) {
+                if (passenger instanceof Player p && !p.isCreative() && !p.isSpectator()) {
+                    trapperUUID = p.getUUID();
+                    break;
+                }
+            }
+            if (trapperUUID == null) {
+                Player nearest = null;
+                double best = 10 * 10;
+                for (Player p : level().getEntitiesOfClass(Player.class,
+                        getBoundingBox().inflate(10),
+                        p -> p.isAlive() && !p.isCreative() && !p.isSpectator())) {
+                    double d = distanceToSqr(p);
+                    if (d < best) { best = d; nearest = p; }
+                }
+                if (nearest != null) trapperUUID = nearest.getUUID();
+            }
+        }
+        long trapElapsed = level().getGameTime() - trapStartTime;
+        if (level() instanceof ServerLevel sl && tickCount % 20 == 0) {
+            sl.sendParticles(ParticleTypes.ANGRY_VILLAGER,
+                    getX(), getY() + 2.0, getZ(), 3, 0.3, 0.2, 0.3, 0.0);
+            sl.playSound(null, blockPosition(), SoundEvents.VILLAGER_NO,
+                    SoundSource.NEUTRAL, 1.0f, 0.9f);
+        }
+        if (trapElapsed < 60) return; // 3 seconds of struggling
+        // Break free: everyone gets out, vehicle drops as its item.
+        if (!(level() instanceof ServerLevel sl)) return;
+        ItemStack drop = trap.getPickResult();
+        Vec3 pos = trap.position();
+        if (trap instanceof Container container) {
+            for (int i = 0; i < container.getContainerSize(); i++) {
+                ItemStack stack = container.getItem(i);
+                if (!stack.isEmpty()) {
+                    ItemEntity item = new ItemEntity(sl, pos.x, pos.y + 0.5, pos.z, stack.copy());
+                    item.setDefaultPickUpDelay();
+                    sl.addFreshEntity(item);
+                }
+            }
+            container.clearContent();
+        }
+        for (Entity passenger : new java.util.ArrayList<>(trap.getPassengers()))
+            passenger.stopRiding();
+        trap.discard();
+        if (drop != null && !drop.isEmpty()) {
+            ItemEntity item = new ItemEntity(sl, pos.x, pos.y + 0.5, pos.z, drop);
+            item.setDefaultPickUpDelay();
+            sl.addFreshEntity(item);
+        }
+        sl.sendParticles(ParticleTypes.POOF, pos.x, pos.y + 0.5, pos.z,
+                12, 0.4, 0.3, 0.4, 0.02);
+        sl.playSound(null, blockPosition(), SoundEvents.ITEM_BREAK,
+                SoundSource.NEUTRAL, 1.0f, 0.8f);
+        UUID trapper = trapperUUID;
+        trapStartTime = -1;
+        trapperUUID = null;
+        trappedVehicleUUID = null;
+        // Counterattack: trapping counts as attacking a soldier.
+        if (trapper != null && sl.getEntity(trapper) instanceof Player attacker
+                && attacker.isAlive() && !attacker.isCreative() && !attacker.isSpectator()) {
+            var soldiers = sl.getEntitiesOfClass(VillagerSoldierEntity.class,
+                    getBoundingBox().inflate(48), LivingEntity::isAlive);
+            boolean newly = false;
+            for (VillagerSoldierEntity s : soldiers) {
+                if (!s.isHostileTo(attacker)) newly = true;
+                s.setHostileToPlayer(attacker);
+            }
+            if (!soldiers.isEmpty() && newly) {
+                sl.playSound(null, blockPosition(), SoundEvents.RAID_HORN.value(),
+                        SoundSource.NEUTRAL, 2.0f, 0.8f);
+                Component msg = Component.translatable(
+                        "message.villagersoldiers.trap_escape", attacker.getDisplayName());
+                sl.players().stream()
+                        .filter(p -> p.distanceToSqr(position()) < 64 * 64)
+                        .forEach(p -> p.displayClientMessage(msg, false));
+            }
+        }
+    }
+
     @Override
     public void tick() {
         super.tick();
@@ -547,6 +688,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         // particular pickupNearbyLoot would re-loot their own death
         // drops (food/arrows) before the corpse is removed.
         if (level().isClientSide || !isAlive()) return;
+        tickTrapEscape(); // v2.6.2 boat/minecart trap escape
         if (healCooldown > 0) healCooldown--;
         if (shieldCooldown > 0) shieldCooldown--;
         if (attackWindow > 0) attackWindow--;
@@ -1366,7 +1508,9 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
 
     private void pickupNearbyLoot() {
         for (ItemEntity drop : level().getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(3.0),
-                e -> e.isAlive() && !e.hasPickUpDelay() && !e.getItem().isEmpty())) {
+                e -> e.isAlive() && !e.hasPickUpDelay() && !e.getItem().isEmpty()
+                        && !(e.getItem().getItem() instanceof BoatItem)
+                        && !(e.getItem().getItem() instanceof MinecartItem))) {
             ItemStack stack = drop.getItem();
             int moved = 0;
             for (int b = 6; b < INV_SIZE && moved < stack.getCount(); b++) {

@@ -64,6 +64,7 @@
   "item.villagersoldiers.pillager_captain_spawn_egg": "掠夺者队长刷怪蛋",
   "message.villagersoldiers.captain_dead": "掠夺者队长已被击杀，掠夺者士气崩溃！",
   "message.villagersoldiers.enemy_routed": "%s 已逃离战场（残敌逃散）",
+  "message.villagersoldiers.trap_escape": "%s 想用船/矿车困住村民士兵！士兵已挣脱，附近士兵敌对围攻至死",
   "message.villagersoldiers.player_aggression": "%s 攻击了村民！附近的村民士兵已敌对，将围攻至死",
   "block.villagersoldiers.cheval_de_frise": "木拒马",
   "block.villagersoldiers.iron_cheval_de_frise": "铁拒马",

@@ -64,6 +64,7 @@
   "item.villagersoldiers.pillager_captain_spawn_egg": "Pillager Captain Spawn Egg",
   "message.villagersoldiers.captain_dead": "The pillager captain has fallen - their morale breaks!",
   "message.villagersoldiers.enemy_routed": "%s has fled the battlefield (routed)",
+  "message.villagersoldiers.trap_escape": "%s tried to trap a villager soldier in a boat/minecart! He broke free - nearby soldiers are hostile until death",
   "message.villagersoldiers.player_aggression": "%s attacked a villager! Nearby villager soldiers are hostile until death",
   "block.villagersoldiers.cheval_de_frise": "Wooden Cheval de Frise",
   "block.villagersoldiers.iron_cheval_de_frise": "Iron Cheval de Frise",

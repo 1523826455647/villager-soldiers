@@ -37,6 +37,7 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * All registry objects for the Fabric 1.21.1 port (Mojang mappings).
@@ -64,6 +65,9 @@ public final class Reg {
                 .<VillagerSoldierEntity>of((type, level) -> new VillagerSoldierEntity(type, level, cls),
                         MobCategory.CREATURE)
                 .sized(0.6f, 1.95f)
+                // Sit on the saddle like a player (Player.DEFAULT_VEHICLE_ATTACHMENT);
+                // the default feet attachment left cavalry hovering above the horse.
+                .vehicleAttachment(new Vec3(0.0, 0.6, 0.0))
                 .clientTrackingRange(10)
                 .build(name);
     }
@@ -97,8 +101,15 @@ public final class Reg {
             Reg.<UndeadLegion.WitchPriest>monsterType(UndeadLegion.WitchPriest::new, 0.6f, 1.95f, "witch_priest");
     public static final EntityType<UndeadLegion.CreeperBomber> CREEPER_BOMBER =
             Reg.<UndeadLegion.CreeperBomber>monsterType(UndeadLegion.CreeperBomber::new, 0.6f, 1.7f, "creeper_bomber");
+    // Vehicle attachment matches the player default, as with villager
+    // cavalry in 2.6.3; the default feet attachment left the skeleton
+    // rider hovering above its skeleton horse.
     public static final EntityType<UndeadLegion.SkeletonRider> SKELETON_RIDER =
-            Reg.<UndeadLegion.SkeletonRider>monsterType(UndeadLegion.SkeletonRider::new, 0.6f, 1.99f, "skeleton_rider");
+            EntityType.Builder.of(UndeadLegion.SkeletonRider::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.99f)
+                    .vehicleAttachment(new Vec3(0.0, 0.6, 0.0))
+                    .clientTrackingRange(10)
+                    .build("skeleton_rider");
     public static final EntityType<UndeadLegion.SpiderScout> SPIDER_SCOUT =
             Reg.<UndeadLegion.SpiderScout>monsterType(UndeadLegion.SpiderScout::new, 1.4f, 0.9f, "spider_scout");
     public static final EntityType<UndeadLegion.ZombieElite> ZOMBIE_ELITE =
