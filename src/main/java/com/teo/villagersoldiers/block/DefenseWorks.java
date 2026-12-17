@@ -17,7 +17,8 @@ public final class DefenseWorks {
 
     public static boolean isWork(ServerLevel level, BlockPos pos) {
         return level.getBlockEntity(pos) instanceof ChevalDeFriseBlockEntity
-                || level.getBlockEntity(pos) instanceof WallBrickBlockEntity;
+                || level.getBlockEntity(pos) instanceof WallBrickBlockEntity
+                || level.getBlockEntity(pos) instanceof PortcullisBlockEntity;
     }
 
     /** Nearest durability work within radius, or null. */
@@ -35,6 +36,13 @@ public final class DefenseWorks {
             if (!gp.dimension().equals(level.dimension())) continue;
             double d = Vec3.atCenterOf(gp.pos()).distanceToSqr(from);
             if (d < bestDist && level.getBlockEntity(gp.pos()) instanceof WallBrickBlockEntity) {
+                bestDist = d; best = gp.pos();
+            }
+        }
+        for (GlobalPos gp : PortcullisBlockEntity.REGISTRY) {
+            if (!gp.dimension().equals(level.dimension())) continue;
+            double d = Vec3.atCenterOf(gp.pos()).distanceToSqr(from);
+            if (d < bestDist && level.getBlockEntity(gp.pos()) instanceof PortcullisBlockEntity) {
                 bestDist = d; best = gp.pos();
             }
         }
@@ -61,6 +69,14 @@ public final class DefenseWorks {
                 if (ratio < bestRatio) { bestRatio = ratio; best = gp.pos(); }
             }
         }
+        for (GlobalPos gp : PortcullisBlockEntity.REGISTRY) {
+            if (!gp.dimension().equals(level.dimension())) continue;
+            if (Vec3.atCenterOf(gp.pos()).distanceToSqr(from) > radius * radius) continue;
+            if (level.getBlockEntity(gp.pos()) instanceof PortcullisBlockEntity g) {
+                double ratio = (double) g.health() / g.maxHealth();
+                if (ratio < bestRatio) { bestRatio = ratio; best = gp.pos(); }
+            }
+        }
         return best;
     }
 
@@ -70,6 +86,8 @@ public final class DefenseWorks {
             return c.damage(level, amount, breaker);
         if (level.getBlockEntity(pos) instanceof WallBrickBlockEntity w)
             return w.damage(level, amount, breaker);
+        if (level.getBlockEntity(pos) instanceof PortcullisBlockEntity g)
+            return g.damage(level, amount, breaker);
         return true;
     }
 
@@ -79,18 +97,22 @@ public final class DefenseWorks {
             return c.repair(level, amount);
         if (level.getBlockEntity(pos) instanceof WallBrickBlockEntity w)
             return w.repair(level, amount);
+        if (level.getBlockEntity(pos) instanceof PortcullisBlockEntity g)
+            return g.repair(level, amount);
         return 0;
     }
 
     public static int health(ServerLevel level, BlockPos pos) {
         if (level.getBlockEntity(pos) instanceof ChevalDeFriseBlockEntity c) return c.health();
         if (level.getBlockEntity(pos) instanceof WallBrickBlockEntity w) return w.health();
+        if (level.getBlockEntity(pos) instanceof PortcullisBlockEntity g) return g.health();
         return 0;
     }
 
     public static int maxHealth(ServerLevel level, BlockPos pos) {
         if (level.getBlockEntity(pos) instanceof ChevalDeFriseBlockEntity c) return c.maxHealth();
         if (level.getBlockEntity(pos) instanceof WallBrickBlockEntity w) return w.maxHealth();
+        if (level.getBlockEntity(pos) instanceof PortcullisBlockEntity g) return g.maxHealth();
         return 0;
     }
 }

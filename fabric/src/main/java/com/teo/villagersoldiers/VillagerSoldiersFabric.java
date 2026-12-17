@@ -4,6 +4,7 @@ import com.teo.villagersoldiers.entity.RoutResolution;
 import com.teo.villagersoldiers.event.ModEvents;
 import com.teo.villagersoldiers.village.VillageLifeHandler;
 import com.teo.villagersoldiers.world.WildMonsterSpawner;
+import com.teo.villagersoldiers.world.FortressVillage;
 import net.fabricmc.api.ModInitializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +25,7 @@ public class VillagerSoldiersFabric implements ModInitializer {
         WildMonsterSpawner.register();
         VillageLifeHandler.register();
         RoutResolution.register();
+        FortressVillage.register();
         LOGGER.info("[VillagerSoldiers] Fabric init complete");
     }
 }

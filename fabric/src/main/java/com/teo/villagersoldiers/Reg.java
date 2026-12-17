@@ -181,6 +181,13 @@ public final class Reg {
                     .requiresCorrectToolForDrops());
     public static final Item WALL_BRICK_ITEM = new BlockItem(WALL_BRICK, new Item.Properties());
 
+    public static final com.teo.villagersoldiers.block.PortcullisBlock PORTCULLIS =
+            new com.teo.villagersoldiers.block.PortcullisBlock(
+                    BlockBehaviour.Properties.of().mapColor(MapColor.METAL)
+                            .strength(5.0f, 1200.0f).sound(SoundType.METAL).noOcclusion()
+                            .requiresCorrectToolForDrops());
+    public static final Item PORTCULLIS_ITEM = new BlockItem(PORTCULLIS, new Item.Properties());
+
     // ------------------------------------------------------------------
     // Block entities
     // ------------------------------------------------------------------
@@ -194,6 +201,8 @@ public final class Reg {
             BlockEntityType.Builder.of(ChevalDeFriseBlockEntity::new, CHEVAL, IRON_CHEVAL, DIAMOND_CHEVAL).build(null);
     public static final BlockEntityType<WallBrickBlockEntity> WALL_BRICK_BE =
             BlockEntityType.Builder.of(WallBrickBlockEntity::new, WALL_BRICK).build(null);
+    public static final BlockEntityType<com.teo.villagersoldiers.block.PortcullisBlockEntity> PORTCULLIS_BE =
+            BlockEntityType.Builder.of(com.teo.villagersoldiers.block.PortcullisBlockEntity::new, PORTCULLIS).build(null);
 
     // ------------------------------------------------------------------
     // Spawn eggs (colours copied from Forge) + misc items
@@ -348,6 +357,7 @@ public final class Reg {
         reg(BuiltInRegistries.BLOCK, "iron_cheval_de_frise", IRON_CHEVAL);
         reg(BuiltInRegistries.BLOCK, "diamond_cheval_de_frise", DIAMOND_CHEVAL);
         reg(BuiltInRegistries.BLOCK, "wall_brick", WALL_BRICK);
+        reg(BuiltInRegistries.BLOCK, "portcullis", PORTCULLIS);
 
         // Block entities
         reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "supply_crate", SUPPLY_CRATE_BE);
@@ -355,6 +365,7 @@ public final class Reg {
         reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "arrow_tower", ARROW_TOWER_BE);
         reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "cheval_de_frise", CHEVAL_BE);
         reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "wall_brick", WALL_BRICK_BE);
+        reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "portcullis", PORTCULLIS_BE);
 
         // Items: block items share the block id
         reg(BuiltInRegistries.ITEM, "supply_crate", SUPPLY_CRATE_ITEM);
@@ -364,6 +375,7 @@ public final class Reg {
         reg(BuiltInRegistries.ITEM, "iron_cheval_de_frise", IRON_CHEVAL_ITEM);
         reg(BuiltInRegistries.ITEM, "diamond_cheval_de_frise", DIAMOND_CHEVAL_ITEM);
         reg(BuiltInRegistries.ITEM, "wall_brick", WALL_BRICK_ITEM);
+        reg(BuiltInRegistries.ITEM, "portcullis", PORTCULLIS_ITEM);
         // Items: spawn eggs
         reg(BuiltInRegistries.ITEM, "soldier_spawn_egg", SOLDIER_EGG);
         reg(BuiltInRegistries.ITEM, "archer_spawn_egg", ARCHER_EGG);
@@ -462,6 +474,7 @@ public final class Reg {
                     output.accept(IRON_CHEVAL_ITEM);
                     output.accept(DIAMOND_CHEVAL_ITEM);
                     output.accept(WALL_BRICK_ITEM);
+                    output.accept(PORTCULLIS_ITEM);
                     output.accept(ZOMBIE_INFANTRY_EGG);
                     output.accept(SKELETON_CROSSBOWMAN_EGG);
                     output.accept(WITCH_PRIEST_EGG);

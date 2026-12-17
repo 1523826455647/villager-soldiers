@@ -4,6 +4,7 @@ import com.teo.villagersoldiers.SoldierClass;
 import com.teo.villagersoldiers.VillagerSoldiers;
 import com.teo.villagersoldiers.block.BarracksBlockEntity;
 import com.teo.villagersoldiers.invasion.InvasionManager;
+import com.teo.villagersoldiers.world.FortressVillage;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.world.entity.monster.Enemy;
 import com.teo.villagersoldiers.entity.VillagerSoldierEntity;
@@ -256,6 +257,31 @@ public final class GarrisonHandler {
     private static void replenish(ServerLevel sl) {
         if (!sl.isDay() || InvasionManager.isActive(sl)) return;
         GarrisonData d = data(sl);
+        // register fortress villages with size-scaled core composition (v3.2.3)
+        for (String v : FortressVillage.generatedVillages(sl)) {
+            String[] parts = v.split(",");
+            if (parts.length < 4) continue;
+            String key = "fortress|" + v;
+            int[] core;
+            try { core = FortressVillage.Size.valueOf(parts[0]).coreComposition(); }
+            catch (IllegalArgumentException ex) { continue; }
+            BlockPos center = new BlockPos(Integer.parseInt(parts[1]),
+                    Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+            // supersede any standalone-base record created for this fortress's barracks
+            d.records.entrySet().removeIf(en -> en.getKey().startsWith("base|")
+                    && en.getValue().center.distSqr(center) <= 64 * 64);
+            Record existing = d.records.get(key);
+            if (existing == null) {
+                d.records.put(key, new Record(center, core[0], core[1], core[2], core[3],
+                        sl.getGameTime()));
+                d.setDirty();
+            } else if (existing.swords != core[0] || existing.archers != core[1]
+                    || existing.patrols != core[2] || existing.healers != core[3]) {
+                existing.swords = core[0]; existing.archers = core[1];
+                existing.patrols = core[2]; existing.healers = core[3];
+                d.setDirty();
+            }
+        }
         // register base barracks
         for (GlobalPos gp : BarracksBlockEntity.REGISTRY) {
             if (!gp.dimension().equals(sl.dimension())) continue;
@@ -291,7 +317,7 @@ public final class GarrisonHandler {
             if (!loaded) continue;
             AABB area = new AABB(rec.center).inflate(64);
             if (sl.getEntitiesOfClass(Villager.class, area, v -> v.isAlive() && !v.isBaby()).size() < 1
-                    && !e.getKey().startsWith("base|")) continue; // dead village
+                    && !e.getKey().startsWith("base|") && !e.getKey().startsWith("fortress|")) continue; // dead village
             if (!sl.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, new AABB(rec.center).inflate(48),
                     m -> m.isAlive() && m instanceof Enemy && !(m instanceof VillagerSoldierEntity)).isEmpty())
                 continue; // combat nearby
@@ -300,7 +326,8 @@ public final class GarrisonHandler {
             int[] have = new int[4];
             for (VillagerSoldierEntity s : sl.getEntitiesOfClass(VillagerSoldierEntity.class,
                     new AABB(rec.center).inflate(96), VillagerSoldierEntity::isAlive)) {
-                if (!s.getTags().contains(tag) && !barracks.equals(s.getBarracksPos())
+                if (!s.getTags().contains(tag) && !s.getTags().contains("fortress_garrison")
+                        && !barracks.equals(s.getBarracksPos())
                         && s.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(barracks)) > 256) continue; // bound or near barracks counts
                 switch (s.getSoldierClass()) {
                     case SOLDIER -> have[0]++; case ARCHER -> have[1]++;
@@ -326,6 +353,7 @@ public final class GarrisonHandler {
             soldier.setGuardPos(rec.center);
             soldier.bindBarracks(barracks);
             soldier.addTag(tag);
+            if (e.getKey().startsWith("fortress|")) soldier.addTag("fortress_garrison");
             sl.addFreshEntity(soldier);
             rec.last = now;
             d.setDirty();

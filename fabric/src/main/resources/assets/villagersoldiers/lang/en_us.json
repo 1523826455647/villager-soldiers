@@ -101,5 +101,11 @@
   "entity.villagersoldiers.miner": "Villager Miner",
   "item.villagersoldiers.miner_spawn_egg": "Villager Miner Spawn Egg",
   "entity.villagersoldiers.farmer": "Villager Farmer",
-  "item.villagersoldiers.farmer_spawn_egg": "Villager Farmer Spawn Egg"
+  "item.villagersoldiers.farmer_spawn_egg": "Villager Farmer Spawn Egg",
+  "message.villagersoldiers.recruit_farmer_hint": "Farmer recruitment: an iron hoe only recruits a vanilla farmer villager",
+  "message.villagersoldiers.recruit_craftsman_hint": "Craftsman recruitment: an iron axe only recruits a weaponsmith/toolsmith/armorer/mason villager",
+  "message.villagersoldiers.recruit_miner_hint": "Miner recruitment: an iron pickaxe only recruits an unemployed villager",
+  "message.villagersoldiers.recruit_adult_hint": "Only adult villagers can be recruited",
+  "block.villagersoldiers.portcullis": "Portcullis",
+  "message.villagersoldiers.portcullis_health": "Portcullis durability: %s / %s"
 }

@@ -101,5 +101,11 @@
   "entity.villagersoldiers.miner": "村民矿工",
   "item.villagersoldiers.miner_spawn_egg": "村民矿工刷怪蛋",
   "entity.villagersoldiers.farmer": "村民农夫",
-  "item.villagersoldiers.farmer_spawn_egg": "村民农夫刷怪蛋"
+  "item.villagersoldiers.farmer_spawn_egg": "村民农夫刷怪蛋",
+  "message.villagersoldiers.recruit_farmer_hint": "农夫招募：铁锄只能招募原版农民职业村民",
+  "message.villagersoldiers.recruit_craftsman_hint": "工匠招募：铁斧只能招募武器匠/工具匠/盔甲匠/石匠村民",
+  "message.villagersoldiers.recruit_miner_hint": "矿工招募：铁镐只能招募无业村民",
+  "message.villagersoldiers.recruit_adult_hint": "只能招募成年村民",
+  "block.villagersoldiers.portcullis": "吊闸城门",
+  "message.villagersoldiers.portcullis_health": "吊闸城门耐久：%s / %s"
 }

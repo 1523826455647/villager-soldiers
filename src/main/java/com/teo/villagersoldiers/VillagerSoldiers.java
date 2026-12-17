@@ -19,6 +19,7 @@ import com.teo.villagersoldiers.block.SupplyCrateBlock;
 import com.teo.villagersoldiers.entity.ChevalBashGoal;
 import com.teo.villagersoldiers.village.VillageLifeHandler;
 import com.teo.villagersoldiers.world.WildMonsterSpawner;
+import com.teo.villagersoldiers.world.FortressVillage;
 import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -32,6 +33,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.monster.*;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.CreativeModeTab;
@@ -197,6 +199,20 @@ public class VillagerSoldiers {
                             com.teo.villagersoldiers.block.WallBrickBlockEntity::new,
                             WALL_BRICK.get()).build(null));
 
+    // Portcullis (v3.2.2): fortress gate, 450 durability per segment
+    public static final RegistryObject<Block> PORTCULLIS = BLOCKS.register("portcullis",
+            () -> new com.teo.villagersoldiers.block.PortcullisBlock(
+                    BlockBehaviour.Properties.of().mapColor(MapColor.METAL)
+                            .strength(5.0f, 1200.0f).sound(SoundType.METAL).noOcclusion()
+                            .requiresCorrectToolForDrops()));
+    public static final RegistryObject<Item> PORTCULLIS_ITEM = ITEMS.register("portcullis",
+            () -> new BlockItem(PORTCULLIS.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<com.teo.villagersoldiers.block.PortcullisBlockEntity>> PORTCULLIS_BE =
+            BLOCK_ENTITIES.register("portcullis",
+                    () -> BlockEntityType.Builder.of(
+                            com.teo.villagersoldiers.block.PortcullisBlockEntity::new,
+                            PORTCULLIS.get()).build(null));
+
     public static final RegistryObject<MenuType<com.teo.villagersoldiers.menu.ArrowTowerMenu>> ARROW_TOWER_MENU =
             MENUS.register("arrow_tower_menu", () -> IForgeMenuType.create(com.teo.villagersoldiers.menu.ArrowTowerMenu::new));
 
@@ -287,7 +303,7 @@ public class VillagerSoldiers {
             .icon(() -> new ItemStack(SOLDIER_EGG.get()))
             .displayItems((params, out) -> {
                 out.accept(SOLDIER_EGG.get()); out.accept(ARCHER_EGG.get());
-                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(PRIEST_EGG.get()); out.accept(CRAFTSMAN_EGG.get()); out.accept(MINER_EGG.get()); out.accept(FARMER_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get()); out.accept(DIAMOND_CHEVAL_ITEM.get()); out.accept(WALL_BRICK_ITEM.get());
+                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(PRIEST_EGG.get()); out.accept(CRAFTSMAN_EGG.get()); out.accept(MINER_EGG.get()); out.accept(FARMER_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get()); out.accept(DIAMOND_CHEVAL_ITEM.get()); out.accept(WALL_BRICK_ITEM.get()); out.accept(PORTCULLIS_ITEM.get());
                 out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
                 out.accept(WITCH_PRIEST_EGG.get()); out.accept(CREEPER_BOMBER_EGG.get());
                 out.accept(SKELETON_RIDER_EGG.get()); out.accept(SPIDER_SCOUT_EGG.get());
@@ -320,8 +336,10 @@ public class VillagerSoldiers {
         MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onLivingHurt);
         MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onEntityJoin);
         MinecraftForge.EVENT_BUS.addListener(WildMonsterSpawner::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener(FortressVillage::onServerTick);
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e) -> {
             InvasionManager.registerCommands(e.getDispatcher());
+            FortressVillage.registerCommands(e.getDispatcher());
         });
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> ClientSetup::init);
         LOGGER.info("Villager Soldiers loaded");
@@ -409,6 +427,48 @@ public class VillagerSoldiers {
         }
         if (!(event.getTarget() instanceof Villager villager)) return;
         ItemStack held = event.getItemStack();
+        // Worker recruitment (v3.1.1): profession-gated, adult only.
+        // Iron hoe + vanilla farmer -> farmer; iron axe + smith/mason -> craftsman;
+        // iron pickaxe + unemployed -> miner. Mismatch: hint, no consume, no trade UI.
+        if (held.is(Items.IRON_HOE) || held.is(Items.IRON_AXE) || held.is(Items.IRON_PICKAXE)) {
+            Player player = event.getEntity();
+            VillagerProfession prof = villager.getVillagerData().getProfession();
+            RegistryObject<EntityType<VillagerSoldierEntity>> worker = null;
+            String hint = null;
+            if (held.is(Items.IRON_HOE)) {
+                if (prof == VillagerProfession.FARMER) worker = FARMER;
+                else hint = "message.villagersoldiers.recruit_farmer_hint";
+            } else if (held.is(Items.IRON_AXE)) {
+                if (prof == VillagerProfession.WEAPONSMITH || prof == VillagerProfession.TOOLSMITH
+                        || prof == VillagerProfession.ARMORER || prof == VillagerProfession.MASON) worker = CRAFTSMAN;
+                else hint = "message.villagersoldiers.recruit_craftsman_hint";
+            } else {
+                if (prof == VillagerProfession.NONE) worker = MINER;
+                else hint = "message.villagersoldiers.recruit_miner_hint";
+            }
+            if (villager.isBaby()) { worker = null; hint = "message.villagersoldiers.recruit_adult_hint"; }
+            if (worker == null) {
+                player.displayClientMessage(Component.translatable(hint), true);
+                event.setCanceled(true);
+                event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+                return;
+            }
+            VillagerSoldierEntity soldier = worker.get().create(event.getLevel());
+            if (soldier == null) return;
+            soldier.moveTo(villager.getX(), villager.getY(), villager.getZ(), villager.getYRot(), 0);
+            soldier.setOwnerUUID(player.getUUID());
+            soldier.finalizeSpawn((net.minecraft.server.level.ServerLevel) event.getLevel(),
+                    event.getLevel().getCurrentDifficultyAt(villager.blockPosition()),
+                    net.minecraft.world.entity.MobSpawnType.CONVERSION, null, null);
+            event.getLevel().addFreshEntity(soldier);
+            villager.discard();
+            if (!player.getAbilities().instabuild) held.shrink(1);
+            player.displayClientMessage(Component.translatable("message.villagersoldiers.recruited",
+                    Component.translatable("entity.villagersoldiers." + soldier.getSoldierClass().id)), true);
+            event.setCanceled(true);
+            event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            return;
+        }
         RegistryObject<EntityType<VillagerSoldierEntity>> type = null;
         if (held.is(Items.NETHERITE_SWORD)) type = KNIGHT;
         else if (held.is(Items.DIAMOND_SWORD)) type = ELITE;

@@ -50,6 +50,7 @@ import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -211,6 +212,41 @@ public final class ModEvents {
         }
 
         if (!(target instanceof Villager villager)) return InteractionResult.PASS;
+        // Worker recruitment (v3.1.1): profession-gated, adult only (Forge parity).
+        if (held.is(Items.IRON_HOE) || held.is(Items.IRON_AXE) || held.is(Items.IRON_PICKAXE)) {
+            VillagerProfession prof = villager.getVillagerData().getProfession();
+            EntityType<VillagerSoldierEntity> worker = null;
+            String hint = null;
+            if (held.is(Items.IRON_HOE)) {
+                if (prof == VillagerProfession.FARMER) worker = Reg.FARMER;
+                else hint = "message.villagersoldiers.recruit_farmer_hint";
+            } else if (held.is(Items.IRON_AXE)) {
+                if (prof == VillagerProfession.WEAPONSMITH || prof == VillagerProfession.TOOLSMITH
+                        || prof == VillagerProfession.ARMORER || prof == VillagerProfession.MASON) worker = Reg.CRAFTSMAN;
+                else hint = "message.villagersoldiers.recruit_craftsman_hint";
+            } else {
+                if (prof == VillagerProfession.NONE) worker = Reg.MINER;
+                else hint = "message.villagersoldiers.recruit_miner_hint";
+            }
+            if (villager.isBaby()) { worker = null; hint = "message.villagersoldiers.recruit_adult_hint"; }
+            if (worker == null) {
+                player.displayClientMessage(Component.translatable(hint), true);
+                return InteractionResult.SUCCESS; // no consume, no trade UI
+            }
+            VillagerSoldierEntity soldier = worker.create(sl);
+            if (soldier == null) return InteractionResult.PASS;
+            soldier.moveTo(villager.getX(), villager.getY(), villager.getZ(), villager.getYRot(), 0);
+            soldier.setOwnerUuid(player.getUUID());
+            soldier.finalizeSpawn(sl, sl.getCurrentDifficultyAt(villager.blockPosition()),
+                    MobSpawnType.CONVERSION, null);
+            soldier.setGuardPos(villager.blockPosition());
+            sl.addFreshEntity(soldier);
+            villager.discard();
+            if (!player.getAbilities().instabuild) held.shrink(1);
+            player.displayClientMessage(Component.translatable("message.villagersoldiers.recruited",
+                    Component.translatable("entity.villagersoldiers." + soldier.soldierClass().id)), true);
+            return InteractionResult.SUCCESS;
+        }
         EntityType<VillagerSoldierEntity> type = recruitType(held);
         if (type == null) return InteractionResult.PASS;
         VillagerSoldierEntity soldier = type.create(sl);
@@ -536,6 +572,32 @@ public final class ModEvents {
     private static void replenish(ServerLevel sl) {
         if (!sl.isDay() || invasionActive) return;
         ModState state = ModState.get(sl);
+        // register fortress villages with size-scaled core composition (v3.2.3)
+        for (String v : com.teo.villagersoldiers.world.FortressVillage.generatedVillages(sl)) {
+            String[] parts = v.split(",");
+            if (parts.length < 4) continue;
+            String key = "fortress|" + v;
+            int[] core;
+            try { core = com.teo.villagersoldiers.world.FortressVillage.Size.valueOf(parts[0]).coreComposition(); }
+            catch (IllegalArgumentException ex) { continue; }
+            BlockPos fcenter = new BlockPos(Integer.parseInt(parts[1]),
+                    Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+            state.garrisonRecords.entrySet().removeIf(en -> {
+                if (!en.getKey().startsWith("base|")) return false;
+                long[] r = decodeRecord(en.getValue());
+                return new BlockPos((int) r[0], (int) r[1], (int) r[2]).distSqr(fcenter) <= 64 * 64;
+            });
+            long[] existing = state.garrisonRecords.containsKey(key)
+                    ? decodeRecord(state.garrisonRecords.get(key)) : null;
+            long last = existing != null ? existing[7] : sl.getGameTime();
+            long[] rec = {Long.parseLong(parts[1]), Long.parseLong(parts[2]),
+                    Long.parseLong(parts[3]), core[0], core[1], core[2], core[3], last};
+            String encoded = encodeRecord(rec);
+            if (!encoded.equals(state.garrisonRecords.get(key))) {
+                state.garrisonRecords.put(key, encoded);
+                state.markDirty();
+            }
+        }
         for (GlobalPos gp : BarracksBlockEntity.REGISTRY) {
             if (!gp.dimension().equals(sl.dimension())) continue;
             boolean covered = false;
@@ -570,7 +632,7 @@ public final class ModEvents {
                 for (int dz = -48; dz <= 48; dz += 16)
                     if (!sl.hasChunk((center.getX() + dx) >> 4, (center.getZ() + dz) >> 4)) { loaded = false; break; }
             if (!loaded) continue;
-            if (!e.getKey().startsWith("base|")
+            if (!e.getKey().startsWith("base|") && !e.getKey().startsWith("fortress|")
                     && sl.getEntitiesOfClass(Villager.class, new AABB(center).inflate(64),
                             v -> v.isAlive() && !v.isBaby()).isEmpty()) continue;
             if (!sl.getEntitiesOfClass(Mob.class, new AABB(center).inflate(48),
@@ -580,7 +642,8 @@ public final class ModEvents {
             int[] have = new int[4];
             for (VillagerSoldierEntity s : sl.getEntitiesOfClass(VillagerSoldierEntity.class,
                     new AABB(center).inflate(96), VillagerSoldierEntity::isAlive)) {
-                if (!s.getTags().contains(tag) && !barracks.equals(s.getBarracksPos())
+                if (!s.getTags().contains(tag) && !s.getTags().contains("fortress_garrison")
+                        && !barracks.equals(s.getBarracksPos())
                         && s.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(barracks)) > 256) continue; // bound or near barracks counts
                 switch (s.getSoldierClass()) {
                     case SOLDIER -> have[0]++; case ARCHER -> have[1]++;
@@ -605,6 +668,7 @@ public final class ModEvents {
             soldier.setGuardPos(center);
             soldier.bindBarracks(barracks);
             soldier.addTag(tag);
+            if (e.getKey().startsWith("fortress|")) soldier.addTag("fortress_garrison");
             soldier.setPersistenceRequired();
             sl.addFreshEntity(soldier);
             rec[7] = now;
