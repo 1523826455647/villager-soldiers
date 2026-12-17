@@ -18,6 +18,8 @@ import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import com.teo.villagersoldiers.block.BarracksBlockEntity;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -414,8 +416,7 @@ public final class ModEvents {
         if (start == null || !start.isValid()) return;
         String key = sl.dimension().location() + "|" + start.getChunkPos().x
                 + "," + start.getChunkPos().z;
-        if (QUEUED.contains(key) || GARRISON_DONE.contains(key)
-                || ModState.get(sl).garrisonDone.contains(key)) return;
+        if (QUEUED.contains(key) || ModState.get(sl).garrisonRecords.containsKey(key)) return;
         BoundingBox box = start.getBoundingBox();
         BlockPos center = new BlockPos((box.minX() + box.maxX()) / 2,
                 (box.minY() + box.maxY()) / 2, (box.minZ() + box.maxZ()) / 2);
@@ -425,30 +426,45 @@ public final class ModEvents {
 
     private static void spawnGarrison(Pending p) {
         ServerLevel sl = p.level();
-        if (GARRISON_DONE.contains(p.key())) return;
+        if (ModState.get(sl).garrisonRecords.containsKey(p.key())) return;
+        boolean adoptOnly = GARRISON_DONE.contains(p.key())
+                || ModState.get(sl).garrisonDone.contains(p.key());
         AABB area = new AABB(p.box().minX(), p.box().minY() - 8, p.box().minZ(),
                 p.box().maxX(), p.box().maxY() + 16, p.box().maxZ()).inflate(16);
         int villagers = sl.getEntitiesOfClass(Villager.class, area,
                 v -> v.isAlive() && !v.isBaby()).size();
         if (villagers < 3) return; // zombie/abandoned village: retry on later joins
-        int existing = sl.getEntitiesOfClass(VillagerSoldierEntity.class,
-                new AABB(p.center()).inflate(48), VillagerSoldierEntity::isAlive).size();
+        var existingList = sl.getEntitiesOfClass(VillagerSoldierEntity.class,
+                new AABB(p.center()).inflate(48), VillagerSoldierEntity::isAlive);
+        int existing = existingList.size();
         GARRISON_DONE.add(p.key());
         ModState state = ModState.get(sl);
         state.garrisonDone.add(p.key());
-        state.markDirty();
-        if (existing >= 3) return; // player already guards this village
         // Scale with village size; medium is the standard 3/2/1/1.
         int swords, archers, patrols, healers = 1;
         if (villagers < 8)        { swords = 2; archers = 1; patrols = 1; }
         else if (villagers <= 15) { swords = 3; archers = 2; patrols = 1; }
         else                      { swords = 5; archers = 3; patrols = 2; }
+        if (!adoptOnly && existing >= 3) { state.markDirty(); return; } // player guards it
+        long[] rec = {p.center().getX(), p.center().getY(), p.center().getZ(),
+                swords, archers, patrols, healers, sl.getGameTime()};
+        if (adoptOnly) {
+            int[] adopted = adoptExisting(existingList, rec, p.key());
+            if (existing >= swords + archers + patrols + healers) {
+                rec[3] = adopted[0]; rec[4] = adopted[1]; rec[5] = adopted[2]; rec[6] = adopted[3];
+            }
+            state.garrisonRecords.put(p.key(), encodeRecord(rec));
+            state.markDirty();
+            return;
+        }
+        state.garrisonRecords.put(p.key(), encodeRecord(rec));
+        state.markDirty();
         List<EntityType<VillagerSoldierEntity>> squad = new ArrayList<>();
         for (int i = 0; i < swords; i++) squad.add(Reg.SOLDIER);
         for (int i = 0; i < archers; i++) squad.add(Reg.ARCHER);
         for (int i = 0; i < patrols; i++) squad.add(Reg.PATROL);
         for (int i = 0; i < healers; i++) squad.add(Reg.HEALER);
-        spawnSquad(sl, squad, p.center(), false);
+        spawnSquad(sl, squad, p.center(), false, p.key());
         LOGGER.info("Village garrison spawned at {} ({} villagers, {} soldiers)",
                 p.center(), villagers, squad.size());
     }
@@ -457,6 +473,12 @@ public final class ModEvents {
     private static void spawnSquad(ServerLevel sl,
                                    List<EntityType<VillagerSoldierEntity>> squad,
                                    BlockPos center, boolean wildPatrol) {
+        spawnSquad(sl, squad, center, wildPatrol, null);
+    }
+
+    private static void spawnSquad(ServerLevel sl,
+                                   List<EntityType<VillagerSoldierEntity>> squad,
+                                   BlockPos center, boolean wildPatrol, String garrisonKey) {
         for (int i = 0; i < squad.size(); i++) {
             double a = 2 * Math.PI * i / squad.size();
             int x = center.getX() + (int) Math.round(3 * Math.cos(a));
@@ -468,11 +490,128 @@ public final class ModEvents {
             soldier.finalizeSpawn(sl, sl.getCurrentDifficultyAt(soldier.blockPosition()),
                     MobSpawnType.EVENT, null);
             soldier.setGuardPos(center);
+            if (garrisonKey != null) soldier.addTag(garrisonTag(garrisonKey));
             soldier.setPersistenceRequired();
             if (wildPatrol) {
                 WildMonsterSpawner.track(soldier, sl.getGameTime() + WILD_PATROL_LIFETIME);
             }
             sl.addFreshEntity(soldier);
+        }
+    }
+
+    static String garrisonTag(String key) {
+        return "vsg_" + key.replaceAll("[^A-Za-z0-9]", "_").replace("-", "m");
+    }
+    private static String encodeRecord(long[] r) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < r.length; i++) { if (i > 0) sb.append(','); sb.append(r[i]); }
+        return sb.toString();
+    }
+    private static long[] decodeRecord(String v) {
+        String[] parts = v.split(",");
+        long[] r = new long[8];
+        for (int i = 0; i < Math.min(8, parts.length); i++) {
+            try { r[i] = Long.parseLong(parts[i]); } catch (NumberFormatException ignored) {}
+        }
+        return r;
+    }
+    private static int[] adoptExisting(List<VillagerSoldierEntity> existing, long[] rec, String key) {
+        int[] adopted = new int[4];
+        long[] caps = {rec[3], rec[4], rec[5], rec[6]};
+        for (VillagerSoldierEntity s : existing) {
+            int idx = switch (s.getSoldierClass()) {
+                case SOLDIER -> 0; case ARCHER -> 1; case PATROL -> 2; case HEALER -> 3;
+                default -> -1;
+            };
+            if (idx >= 0 && adopted[idx] < caps[idx]) { s.addTag(garrisonTag(key)); adopted[idx]++; }
+        }
+        return adopted;
+    }
+
+    private static final long REPLENISH_INTERVAL = 2400; // 1 soldier / 2 min / garrison
+
+    /** Barracks-gated replenishment (v3.1.0): only villages/bases WITH a
+     *  barracks auto-replenish, daytime, no invasion/combat, at the
+     *  barracks. Barracks-bound soldiers count toward composition. */
+    private static void replenish(ServerLevel sl) {
+        if (!sl.isDay() || invasionActive) return;
+        ModState state = ModState.get(sl);
+        for (GlobalPos gp : BarracksBlockEntity.REGISTRY) {
+            if (!gp.dimension().equals(sl.dimension())) continue;
+            boolean covered = false;
+            for (String v : state.garrisonRecords.values()) {
+                long[] r = decodeRecord(v);
+                if (new BlockPos((int) r[0], (int) r[1], (int) r[2]).distSqr(gp.pos()) <= 64 * 64) { covered = true; break; }
+            }
+            if (covered) continue;
+            String key = "base|" + gp.pos().getX() + "," + gp.pos().getY() + "," + gp.pos().getZ();
+            if (!state.garrisonRecords.containsKey(key)) {
+                state.garrisonRecords.put(key, encodeRecord(new long[]{
+                        gp.pos().getX(), gp.pos().getY(), gp.pos().getZ(), 3, 2, 1, 1, sl.getGameTime() - REPLENISH_INTERVAL + 600}));
+                state.markDirty();
+            }
+        }
+        long now = sl.getGameTime();
+        for (var e : new ArrayList<>(state.garrisonRecords.entrySet())) {
+            long[] rec = decodeRecord(e.getValue());
+            if (rec[7] <= now && now - rec[7] < REPLENISH_INTERVAL) continue;
+            BlockPos center = new BlockPos((int) rec[0], (int) rec[1], (int) rec[2]);
+            BlockPos barracks = null; double bestB = 64 * 64;
+            for (GlobalPos gp : BarracksBlockEntity.REGISTRY) {
+                if (!gp.dimension().equals(sl.dimension())) continue;
+                double dist = center.distSqr(gp.pos());
+                if (dist < bestB && sl.getBlockEntity(gp.pos()) instanceof BarracksBlockEntity) {
+                    bestB = dist; barracks = gp.pos();
+                }
+            }
+            if (barracks == null) continue; // no barracks = no replenishment
+            boolean loaded = true;
+            for (int dx = -48; dx <= 48 && loaded; dx += 16)
+                for (int dz = -48; dz <= 48; dz += 16)
+                    if (!sl.hasChunk((center.getX() + dx) >> 4, (center.getZ() + dz) >> 4)) { loaded = false; break; }
+            if (!loaded) continue;
+            if (!e.getKey().startsWith("base|")
+                    && sl.getEntitiesOfClass(Villager.class, new AABB(center).inflate(64),
+                            v -> v.isAlive() && !v.isBaby()).isEmpty()) continue;
+            if (!sl.getEntitiesOfClass(Mob.class, new AABB(center).inflate(48),
+                    m -> m.isAlive() && m instanceof Enemy && !(m instanceof VillagerSoldierEntity)).isEmpty())
+                continue;
+            String tag = garrisonTag(e.getKey());
+            int[] have = new int[4];
+            for (VillagerSoldierEntity s : sl.getEntitiesOfClass(VillagerSoldierEntity.class,
+                    new AABB(center).inflate(96), VillagerSoldierEntity::isAlive)) {
+                if (!s.getTags().contains(tag) && !barracks.equals(s.getBarracksPos())
+                        && s.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(barracks)) > 256) continue; // bound or near barracks counts
+                switch (s.getSoldierClass()) {
+                    case SOLDIER -> have[0]++; case ARCHER -> have[1]++;
+                    case PATROL -> have[2]++; case HEALER -> have[3]++;
+                    default -> {}
+                }
+            }
+            EntityType<VillagerSoldierEntity> type = null;
+            if (have[0] < rec[3]) type = Reg.SOLDIER;
+            else if (have[1] < rec[4]) type = Reg.ARCHER;
+            else if (have[2] < rec[5]) type = Reg.PATROL;
+            else if (have[3] < rec[6]) type = Reg.HEALER;
+            if (type == null) continue;
+            int x = barracks.getX() + sl.random.nextInt(5) - 2;
+            int z = barracks.getZ() + sl.random.nextInt(5) - 2;
+            int y = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            VillagerSoldierEntity soldier = type.create(sl);
+            if (soldier == null) continue;
+            soldier.moveTo(x + 0.5, y, z + 0.5, sl.random.nextFloat() * 360, 0);
+            soldier.finalizeSpawn(sl, sl.getCurrentDifficultyAt(soldier.blockPosition()),
+                    MobSpawnType.EVENT, null);
+            soldier.setGuardPos(center);
+            soldier.bindBarracks(barracks);
+            soldier.addTag(tag);
+            soldier.setPersistenceRequired();
+            sl.addFreshEntity(soldier);
+            rec[7] = now;
+            state.garrisonRecords.put(e.getKey(), encodeRecord(rec));
+            state.markDirty();
+            LOGGER.info("Garrison replenished {} at barracks {} ({})",
+                    soldier.getSoldierClass().id, barracks, e.getKey());
         }
     }
 
@@ -742,6 +881,7 @@ public final class ModEvents {
             }
         }
         if (tickCounter % 600 == 0) maybeWildPatrol(server);
+        if (tickCounter % 200 == 0) replenish(server.overworld());
         if (tickCounter % 20 == 0) tickInvasion(server);
     }
 

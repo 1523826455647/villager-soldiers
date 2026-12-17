@@ -43,6 +43,9 @@ public class ClientSetup {
         event.registerEntityRenderer(VillagerSoldiers.AMMO_RUNNER.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.CROSSBOWMAN.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.PRIEST.get(), SoldierRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.CRAFTSMAN.get(), SoldierRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.MINER.get(), SoldierRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.FARMER.get(), SoldierRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.ZOMBIE_INFANTRY.get(), ZombieInfantryRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.SKELETON_CROSSBOWMAN.get(), SkeletonCrossbowmanRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.WITCH_PRIEST.get(), WitchPriestRenderer::new);

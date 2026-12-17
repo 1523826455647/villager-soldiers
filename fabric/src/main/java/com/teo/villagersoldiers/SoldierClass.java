@@ -12,7 +12,10 @@ public enum SoldierClass {
     CROSSBOWMAN("crossbowman", 22.0, 3.0, 0.31, 2.0, 0.6),
     // Priest (v3.0.0): HP 24, area heal + Goddess's three spears;
     // heal/spear numbers are fixed by spec, not level-scaled.
-    PRIEST("priest", 24.0, 2.0, 0.31, 2.0, 0.5);
+    PRIEST("priest", 24.0, 2.0, 0.24, 2.0, 0.5),
+    CRAFTSMAN("craftsman", 22.0, 2.0, 0.32, 2.0, 0.2),
+    MINER("miner", 22.0, 2.0, 0.32, 2.0, 0.2),
+    FARMER("farmer", 22.0, 2.0, 0.32, 2.0, 0.2);
 
     public final String id;
     public final double baseHealth;

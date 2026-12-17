@@ -94,5 +94,12 @@
   "item.villagersoldiers.goddess_robe": "Goddess Robe",
   "item.villagersoldiers.goddess_leggings": "Goddess Leggings",
   "item.villagersoldiers.goddess_boots": "Goddess Boots",
-  "item.villagersoldiers.goddess_armor.desc": "Goddess's Blessing set (12 defense total): full set extends priest heal radius 16 to 20 and cuts undead damage by 25%"
+  "item.villagersoldiers.goddess_armor.desc": "Goddess's Blessing set (12 defense total): full set extends priest heal radius 16 to 20 and cuts undead damage by 25%",
+  "message.villagersoldiers.priest_prayer": "§6[Faithful Believer]§r The priest finishes praying: nearby allies gain Resistance/Regeneration/Strength I (15s)",
+  "entity.villagersoldiers.craftsman": "Villager Craftsman",
+  "item.villagersoldiers.craftsman_spawn_egg": "Villager Craftsman Spawn Egg",
+  "entity.villagersoldiers.miner": "Villager Miner",
+  "item.villagersoldiers.miner_spawn_egg": "Villager Miner Spawn Egg",
+  "entity.villagersoldiers.farmer": "Villager Farmer",
+  "item.villagersoldiers.farmer_spawn_egg": "Villager Farmer Spawn Egg"
 }

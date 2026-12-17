@@ -81,6 +81,9 @@ public class VillagerSoldiers {
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> AMMO_RUNNER = regEntity("ammo_runner", SoldierClass.AMMO_RUNNER);
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> CROSSBOWMAN = regEntity("crossbowman", SoldierClass.CROSSBOWMAN);
     public static final RegistryObject<EntityType<VillagerSoldierEntity>> PRIEST = regEntity("priest", SoldierClass.PRIEST);
+    public static final RegistryObject<EntityType<VillagerSoldierEntity>> CRAFTSMAN = regEntity("craftsman", SoldierClass.CRAFTSMAN);
+    public static final RegistryObject<EntityType<VillagerSoldierEntity>> MINER = regEntity("miner", SoldierClass.MINER);
+    public static final RegistryObject<EntityType<VillagerSoldierEntity>> FARMER = regEntity("farmer", SoldierClass.FARMER);
 
     // Undead Legion (v2.0)
     public static final RegistryObject<EntityType<UndeadLegion.ZombieInfantry>> ZOMBIE_INFANTRY =
@@ -213,6 +216,9 @@ public class VillagerSoldiers {
     public static final RegistryObject<Item> AMMO_RUNNER_EGG = egg("ammo_runner_spawn_egg", AMMO_RUNNER, 0x8A6B3A, 0xE8E0C8);
     public static final RegistryObject<Item> CROSSBOWMAN_EGG = egg("crossbowman_spawn_egg", CROSSBOWMAN, 0x5A3A2A, 0xC0392B);
     public static final RegistryObject<Item> PRIEST_EGG = egg("priest_spawn_egg", PRIEST, 0xF8F4E8, 0xB8860B);
+    public static final RegistryObject<Item> CRAFTSMAN_EGG = egg("craftsman_spawn_egg", CRAFTSMAN, 0x6B4A2A, 0xD97B29);
+    public static final RegistryObject<Item> MINER_EGG = egg("miner_spawn_egg", MINER, 0x3A3A42, 0xF2C230);
+    public static final RegistryObject<Item> FARMER_EGG = egg("farmer_spawn_egg", FARMER, 0x6B8E3A, 0xE8D44D);
     public static final RegistryObject<Item> ZOMBIE_INFANTRY_EGG = ITEMS.register("zombie_infantry_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_INFANTRY, 0x2E4A2E, 0x8A8A8A, new Item.Properties()));
     public static final RegistryObject<Item> SKELETON_CROSSBOWMAN_EGG = ITEMS.register("skeleton_crossbowman_spawn_egg",
@@ -281,7 +287,7 @@ public class VillagerSoldiers {
             .icon(() -> new ItemStack(SOLDIER_EGG.get()))
             .displayItems((params, out) -> {
                 out.accept(SOLDIER_EGG.get()); out.accept(ARCHER_EGG.get());
-                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(PRIEST_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get()); out.accept(DIAMOND_CHEVAL_ITEM.get()); out.accept(WALL_BRICK_ITEM.get());
+                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(PRIEST_EGG.get()); out.accept(CRAFTSMAN_EGG.get()); out.accept(MINER_EGG.get()); out.accept(FARMER_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get()); out.accept(DIAMOND_CHEVAL_ITEM.get()); out.accept(WALL_BRICK_ITEM.get());
                 out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
                 out.accept(WITCH_PRIEST_EGG.get()); out.accept(CREEPER_BOMBER_EGG.get());
                 out.accept(SKELETON_RIDER_EGG.get()); out.accept(SPIDER_SCOUT_EGG.get());
@@ -332,6 +338,9 @@ public class VillagerSoldiers {
         event.put(AMMO_RUNNER.get(), VillagerSoldierEntity.createAttributes(SoldierClass.AMMO_RUNNER).build());
         event.put(CROSSBOWMAN.get(), VillagerSoldierEntity.createAttributes(SoldierClass.CROSSBOWMAN).build());
         event.put(PRIEST.get(), VillagerSoldierEntity.createAttributes(SoldierClass.PRIEST).build());
+        event.put(CRAFTSMAN.get(), VillagerSoldierEntity.createAttributes(SoldierClass.CRAFTSMAN).build());
+        event.put(MINER.get(), VillagerSoldierEntity.createAttributes(SoldierClass.MINER).build());
+        event.put(FARMER.get(), VillagerSoldierEntity.createAttributes(SoldierClass.FARMER).build());
         event.put(ZOMBIE_INFANTRY.get(), UndeadLegion.ZombieInfantry.createAttributes().build());
         event.put(SKELETON_CROSSBOWMAN.get(), UndeadLegion.SkeletonCrossbowman.createAttributes().build());
         event.put(WITCH_PRIEST.get(), UndeadLegion.WitchPriest.createAttributes().build());

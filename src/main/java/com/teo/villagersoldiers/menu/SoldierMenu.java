@@ -31,7 +31,8 @@ public class SoldierMenu extends AbstractContainerMenu {
         addSlot(new Slot(inv, 0, 8, 18) {
             @Override public boolean mayPlace(ItemStack s) {
                 return s.getItem() instanceof SwordItem || s.getItem() instanceof AxeItem
-                        || s.getItem() instanceof ProjectileWeaponItem || s.getItem() instanceof TridentItem;
+                        || s.getItem() instanceof ProjectileWeaponItem || s.getItem() instanceof TridentItem
+                        || s.is(VillagerSoldiers.MAGIC_BOOK.get()) || s.is(VillagerSoldiers.HEALER_STAFF.get());
             }
         });
         // armor slots 1-4 (head, chest, legs, feet)
@@ -96,7 +97,7 @@ public class SoldierMenu extends AbstractContainerMenu {
                     };
                     if (target > 0) moved = moveItemStackTo(stack, target, target + 1, false);
                 }
-                if (!moved && (stack.getItem() instanceof SwordItem || stack.getItem() instanceof ProjectileWeaponItem))
+                if (!moved && (stack.getItem() instanceof SwordItem || stack.getItem() instanceof AxeItem || stack.getItem() instanceof ProjectileWeaponItem || stack.getItem() instanceof TridentItem || stack.is(VillagerSoldiers.MAGIC_BOOK.get()) || stack.is(VillagerSoldiers.HEALER_STAFF.get())))
                     moved = moveItemStackTo(stack, 0, 1, false);
                 if (!moved && stack.is(net.minecraft.world.item.Items.SHIELD)) moved = moveItemStackTo(stack, 5, 6, false);
                 if (!moved) moved = moveItemStackTo(stack, 6, invEnd, false);

@@ -156,7 +156,9 @@ public class SoldierMenu extends AbstractContainerMenu {
                 || stack.getItem() instanceof AxeItem
                 || stack.getItem() instanceof ProjectileWeaponItem
                 || stack.getItem() instanceof TridentItem
-                || stack.getItem() instanceof MaceItem;
+                || stack.getItem() instanceof MaceItem
+                || stack.is(com.teo.villagersoldiers.Reg.MAGIC_BOOK)
+                || stack.is(com.teo.villagersoldiers.Reg.HEALER_STAFF);
     }
 
     public VillagerSoldierEntity getSoldier() {

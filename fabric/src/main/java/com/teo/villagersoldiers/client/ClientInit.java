@@ -48,6 +48,9 @@ public class ClientInit implements ClientModInitializer {
         EntityRendererRegistry.register(Reg.AMMO_RUNNER, SoldierRenderer::new);
         EntityRendererRegistry.register(Reg.CROSSBOWMAN, SoldierRenderer::new);
         EntityRendererRegistry.register(Reg.PRIEST, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.CRAFTSMAN, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.MINER, SoldierRenderer::new);
+        EntityRendererRegistry.register(Reg.FARMER, SoldierRenderer::new);
 
         // Undead legion (vanilla base renderer + custom texture).
         EntityRendererRegistry.register(Reg.ZOMBIE_INFANTRY, ZombieInfantryRenderer::new);

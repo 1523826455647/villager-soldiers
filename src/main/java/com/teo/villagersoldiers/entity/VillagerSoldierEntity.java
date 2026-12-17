@@ -50,6 +50,7 @@ import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.ZombieVillager;
 import net.minecraft.world.entity.monster.Evoker;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.Villager;
@@ -131,6 +132,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     // Priest (v3.0.0): AoE heal pulse + Goddess triple spear volley state
     private int priestHealCooldown = 0;
     private int spearCooldown = 0;
+    private int purifyCooldown = 0; // v3.0.1 purification, 600 ticks = 30s, single target
     private int spearShotsLeft = 0;
     private int spearShotTimer = 0;
     private int ignoreTicks = 0;
@@ -166,7 +168,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     public SoldierClass getSoldierClass() { return soldierClass; }
     /** Healers and ammo runners never seek or accept combat targets. */
     public boolean isNonCombat() {
-        return soldierClass == SoldierClass.HEALER || soldierClass == SoldierClass.AMMO_RUNNER;
+        return soldierClass == SoldierClass.HEALER || soldierClass == SoldierClass.AMMO_RUNNER || soldierClass == SoldierClass.CRAFTSMAN || soldierClass == SoldierClass.MINER || soldierClass == SoldierClass.FARMER;
     }
     public SimpleContainer getInventory() { return inventory; }
     public int getLevel() { return entityData.get(DATA_LEVEL); }
@@ -291,6 +293,24 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.BREAD, 8));
                 inventory.setItem(7, new ItemStack(Items.ARROW, 16));
+            }
+            case MINER -> {
+                inventory.setItem(0, new ItemStack(Items.IRON_PICKAXE));
+                setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
+                inventory.setItem(1, ItemStack.EMPTY); // hat texture instead of helmet
+                inventory.setItem(6, new ItemStack(Items.BREAD, 8));
+            }
+            case FARMER -> {
+                inventory.setItem(0, new ItemStack(Items.IRON_HOE));
+                setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
+                inventory.setItem(1, ItemStack.EMPTY); // hat texture instead of helmet
+                inventory.setItem(6, new ItemStack(Items.BREAD, 8));
+                inventory.setItem(7, new ItemStack(Items.WHEAT_SEEDS, 16));
+            }
+            case CRAFTSMAN -> {
+                inventory.setItem(0, new ItemStack(Items.IRON_AXE));
+                setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
+                inventory.setItem(6, new ItemStack(Items.BREAD, 8));
             }
             case PATROL -> {
                 inventory.setItem(0, new ItemStack(Items.IRON_SWORD));
@@ -443,6 +463,8 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         } else if (soldierClass == SoldierClass.AMMO_RUNNER) {
             goalSelector.addGoal(2, new FleeGoal()); // dodge first, haul second
             goalSelector.addGoal(3, new AmmoRunGoal());
+        } else if (soldierClass == SoldierClass.CRAFTSMAN || soldierClass == SoldierClass.MINER || soldierClass == SoldierClass.FARMER) {
+            goalSelector.addGoal(2, new FleeGoal());
         } else if (soldierClass == SoldierClass.ARCHER) {
             goalSelector.addGoal(3, new ArcherGoal());
         } else if (soldierClass == SoldierClass.CROSSBOWMAN) {
@@ -718,8 +740,14 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (castingTicks > 0) castingTicks--;
         if (alarmCooldown > 0) alarmCooldown--;
         if (sweepCooldownTicks > 0) sweepCooldownTicks--;
+        if (soldierClass == SoldierClass.CRAFTSMAN) tickCraftsman();
+        if (soldierClass == SoldierClass.MINER) tickMiner();
+        if (soldierClass == SoldierClass.FARMER) tickFarmer();
         if (soldierClass == SoldierClass.PRIEST) {
             if (spearCooldown > 0) spearCooldown--;
+            tickPurify();
+            tickDispel();
+            tickPrayer();
             tickPriestHeal();
         }
         if (alarmLeashTicks > 0) alarmLeashTicks--;
@@ -756,6 +784,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (pose != entityData.get(DATA_POSE)) entityData.set(DATA_POSE, pose);
         // pursuit memory: refresh while engaged, count down after disengaging
         LivingEntity curTarget = getTarget();
+        if (curTarget != null && isPurifiable(curTarget) && priestNearby(curTarget)) { setTarget(null); curTarget = null; }
         if (curTarget != null && curTarget.isAlive() && curTarget instanceof Enemy
                 && !isNonCombat()) {
             pursuitTicks = PURSUIT_TICKS;
@@ -983,6 +1012,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        if (soldierClass == SoldierClass.MINER) { setInvisible(false); setInvulnerable(false); setCustomNameVisible(true); removeEffect(MobEffects.INVISIBILITY); minerState = 0; }
         entityData.set(DATA_LEVEL, Math.max(1, tag.getInt("VSLevel")));
         entityData.set(DATA_XP, tag.getInt("VSXp"));
         if (tag.contains("VSMode")) entityData.set(DATA_MODE, tag.getInt("VSMode"));
@@ -1275,6 +1305,337 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
      * injured it re-checks every 0.5s, so the first injury is answered
      * quickly and the 4s cadence runs from that pulse.
      */
+
+
+
+        // ---- Miner + Farmer (v3.1.0): non-combat workers ----
+    private final java.util.List<ItemStack> workerCarrying = new java.util.ArrayList<>();
+    private int minerState = 0; // 0 idle/rest, 1 to anchor, 2 underground, 3 return+deposit
+    private int minerTimer = 200; // first trip soon after spawn, then rest 1200
+    private BlockPos minerAnchor = null;
+    private BlockPos workerCratePos = null;
+    private BlockPos farmerTarget = null;
+    private int farmerWheat = 0;
+
+    private SupplyCrateBlockEntity nearestWorkerCrate(ServerLevel sl, double radius) {
+        SupplyCrateBlockEntity crate = null; double best = radius * radius;
+        for (GlobalPos gp : SupplyCrateBlockEntity.REGISTRY) {
+            if (!gp.dimension().equals(sl.dimension())) continue;
+            double d = distanceToSqr(Vec3.atCenterOf(gp.pos()));
+            if (d < best && sl.getBlockEntity(gp.pos()) instanceof SupplyCrateBlockEntity c) {
+                best = d; crate = c; workerCratePos = gp.pos();
+            }
+        }
+        return crate;
+    }
+    private boolean workerDanger() {
+        return !level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(10),
+                e -> e.isAlive() && e instanceof Enemy && !(e instanceof VillagerSoldierEntity)).isEmpty();
+    }
+    /** Insert into crate, return true if fully stored. */
+    private boolean insertWorkerGoods(SupplyCrateBlockEntity crate, ItemStack goods) {
+        for (int i = 0; i < crate.getContainerSize() && !goods.isEmpty(); i++) {
+            ItemStack slot = crate.getItem(i);
+            if (!slot.isEmpty() && slot.is(goods.getItem()) && slot.getCount() < slot.getMaxStackSize()) {
+                int add = Math.min(goods.getCount(), slot.getMaxStackSize() - slot.getCount());
+                slot.grow(add); goods.shrink(add);
+            }
+        }
+        for (int i = 0; i < crate.getContainerSize() && !goods.isEmpty(); i++)
+            if (crate.getItem(i).isEmpty()) { crate.setItem(i, goods.copy()); goods.setCount(0); }
+        if (goods.isEmpty()) crate.setChanged();
+        return goods.isEmpty();
+    }
+    private boolean depositWorkerCarrying(ServerLevel sl) {
+        SupplyCrateBlockEntity crate = nearestWorkerCrate(sl, 32);
+        if (crate == null || workerCratePos == null) return false;
+        if (distanceToSqr(Vec3.atCenterOf(workerCratePos)) > 9) {
+            getNavigation().moveTo(workerCratePos.getX() + 0.5, workerCratePos.getY(), workerCratePos.getZ() + 0.5, 1.0);
+            return false;
+        }
+        getNavigation().stop();
+        workerCarrying.removeIf(g -> insertWorkerGoods(crate, g));
+        return workerCarrying.isEmpty();
+    }
+
+    /** Semi-simulated miner: NEVER breaks blocks. Daytime walks to a mine
+     *  anchor (exposed stone/cobble nearby, else supply crate/barracks/guard
+     *  post), "descends" invisible+invulnerable for 45s, emerges with raw
+     *  iron/coal/cobblestone and deposits into the supply crate. Night or
+     *  danger before descending cancels; night underground ends the trip
+     *  early with partial loot. */
+    private void tickMiner() {
+        if (!(level() instanceof ServerLevel sl)) return;
+        if (minerState == 2) { // underground: pinned, hidden, untouchable
+            getNavigation().stop(); setTarget(null); setDeltaMovement(0, 0, 0);
+            if (minerAnchor != null) setPos(minerAnchor.getX() + 0.5, minerAnchor.getY(), minerAnchor.getZ() + 0.5);
+            if (!level().isDay()) minerTimer = Math.min(minerTimer, 1); // night: come up now
+            if (--minerTimer <= 0) {
+                setInvisible(false); setInvulnerable(false); setCustomNameVisible(true);
+                int scale = level().isDay() ? 1 : 0; // partial loot if night cut it short
+                workerCarrying.add(new ItemStack(Items.RAW_IRON, 2 + random.nextInt(3) + scale));
+                workerCarrying.add(new ItemStack(Items.COAL, 3 + random.nextInt(4)));
+                workerCarrying.add(new ItemStack(Items.COBBLESTONE, 8 + random.nextInt(9)));
+                minerState = 3;
+                sl.sendParticles(ParticleTypes.POOF, getX(), getY() + 0.5, getZ(), 14, 0.4, 0.4, 0.4, 0.02);
+                level().playSound(null, blockPosition(), SoundEvents.GRAVEL_BREAK, SoundSource.NEUTRAL, 0.8f, 0.9f);
+            }
+            return;
+        }
+        if (tickCount % 20 != 0) return;
+        if (minerState == 3) {
+            if (depositWorkerCarrying(sl)) { minerState = 0; minerTimer = 1200; addXp(5); }
+            return;
+        }
+        if (!level().isDay() || workerDanger()) { minerState = 0; return; } // FleeGoal / night rest
+        if (minerState == 0) {
+            if (minerTimer > 0) { minerTimer -= 20; return; }
+            if (nearestWorkerCrate(sl, 32) == null) return; // nowhere to deposit: stay home
+            minerAnchor = findMineAnchor(sl);
+            minerState = 1;
+        }
+        if (minerState == 1 && minerAnchor != null) {
+            if (distanceToSqr(Vec3.atCenterOf(minerAnchor)) > 4) {
+                getNavigation().moveTo(minerAnchor.getX() + 0.5, minerAnchor.getY(), minerAnchor.getZ() + 0.5, 1.0);
+                return;
+            }
+            getNavigation().stop(); swing(InteractionHand.MAIN_HAND);
+            setInvisible(true); setInvulnerable(true); setCustomNameVisible(false);
+            addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 940, 0, false, false));
+            minerTimer = 900; minerState = 2; // 45 seconds underground
+            sl.sendParticles(ParticleTypes.POOF, getX(), getY() + 0.5, getZ(), 14, 0.4, 0.4, 0.4, 0.02);
+            level().playSound(null, blockPosition(), SoundEvents.GRAVEL_BREAK, SoundSource.NEUTRAL, 0.8f, 0.7f);
+        }
+    }
+    private BlockPos findMineAnchor(ServerLevel sl) {
+        BlockPos origin = blockPosition(); BlockPos best = null; double bestD = 24 * 24;
+        for (BlockPos p : BlockPos.betweenClosed(origin.offset(-24, -3, -24), origin.offset(24, 3, 24))) {
+            var st = sl.getBlockState(p);
+            boolean rock = st.is(net.minecraft.world.level.block.Blocks.STONE)
+                    || st.is(net.minecraft.world.level.block.Blocks.COBBLESTONE)
+                    || st.is(net.minecraft.world.level.block.Blocks.DEEPSLATE)
+                    || st.is(net.minecraft.world.level.block.Blocks.ANDESITE)
+                    || st.is(net.minecraft.world.level.block.Blocks.GRANITE)
+                    || st.is(net.minecraft.world.level.block.Blocks.DIORITE);
+            if (!rock || !sl.getBlockState(p.above()).isAir()) continue;
+            double d = distanceToSqr(Vec3.atCenterOf(p));
+            if (d < bestD) { bestD = d; best = p.above().immutable(); }
+        }
+        if (best != null) return best;
+        if (workerCratePos != null) return workerCratePos;
+        if (hasValidBarracks()) return barracksPos;
+        return getGuardPos();
+    }
+
+    /** Farmer: harvests mature wheat/carrots/potatoes/beetroot within 24
+     *  blocks, replants in place (age reset, farmland untouched), 3 wheat
+     *  becomes 1 bread, produce goes to the supply crate. No farmland =
+     *  no harvest (no free bread). */
+    private void tickFarmer() {
+        if (tickCount % 20 != 0 || !(level() instanceof ServerLevel sl)) return;
+        if (!workerCarrying.isEmpty()) { depositWorkerCarrying(sl); return; }
+        if (!level().isDay() || workerDanger()) { farmerTarget = null; return; }
+        if (farmerTarget == null || !isMatureCrop(sl, farmerTarget)) farmerTarget = findMatureCrop(sl);
+        if (farmerTarget == null) return;
+        if (distanceToSqr(Vec3.atCenterOf(farmerTarget)) > 6.25) {
+            getNavigation().moveTo(farmerTarget.getX() + 0.5, farmerTarget.getY(), farmerTarget.getZ() + 0.5, 1.0);
+            return;
+        }
+        getNavigation().stop(); swing(InteractionHand.MAIN_HAND);
+        var state = sl.getBlockState(farmerTarget);
+        if (state.getBlock() instanceof net.minecraft.world.level.block.CropBlock crop) {
+            if (state.is(net.minecraft.world.level.block.Blocks.WHEAT)) {
+                farmerWheat += 1;
+                if (farmerWheat >= 3) { farmerWheat -= 3; workerCarrying.add(new ItemStack(Items.BREAD)); }
+                else workerCarrying.add(new ItemStack(Items.WHEAT_SEEDS)); // surplus seed to crate
+            } else if (state.is(net.minecraft.world.level.block.Blocks.CARROTS)) {
+                workerCarrying.add(new ItemStack(Items.CARROT, 2 + random.nextInt(2)));
+            } else if (state.is(net.minecraft.world.level.block.Blocks.POTATOES)) {
+                workerCarrying.add(new ItemStack(Items.POTATO, 2 + random.nextInt(2)));
+            } else if (state.is(net.minecraft.world.level.block.Blocks.BEETROOTS)) {
+                workerCarrying.add(new ItemStack(Items.BEETROOT));
+            }
+            sl.setBlock(farmerTarget, crop.getStateForAge(0), 3); // replant same crop
+            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, farmerTarget.getX() + 0.5,
+                    farmerTarget.getY() + 0.6, farmerTarget.getZ() + 0.5, 6, 0.3, 0.3, 0.3, 0.02);
+            level().playSound(null, farmerTarget, SoundEvents.CROP_BREAK, SoundSource.NEUTRAL, 0.7f, 1.0f);
+            addXp(1);
+        }
+        farmerTarget = null;
+    }
+    private boolean isMatureCrop(ServerLevel sl, BlockPos p) {
+        var state = sl.getBlockState(p);
+        return state.getBlock() instanceof net.minecraft.world.level.block.CropBlock crop && crop.isMaxAge(state);
+    }
+    private BlockPos findMatureCrop(ServerLevel sl) {
+        BlockPos origin = blockPosition(); BlockPos best = null; double bestD = 24 * 24;
+        for (BlockPos p : BlockPos.betweenClosed(origin.offset(-24, -3, -24), origin.offset(24, 3, 24))) {
+            if (!isMatureCrop(sl, p)) continue;
+            double d = distanceToSqr(Vec3.atCenterOf(p));
+            if (d < bestD) { bestD = d; best = p.immutable(); }
+        }
+        return best;
+    }
+
+    private int craftsmanProdCooldown = 200; // first production soon after spawn (testable), then 6000
+    private int craftsmanCycle = 0;
+    /** Craftsman (v3.0.1): repair wall/cheval/tank like mason; daytime
+     *  production rotation into nearest supply crate within 32 blocks:
+     *  arrows x16, iron armor pieces, iron sword, bow, shield (6000 ticks). */
+    private void tickCraftsman() {
+        if (tickCount % 20 != 0) return;
+        if (!(level() instanceof ServerLevel sl)) return;
+        boolean danger = !level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(8),
+                e -> e.isAlive() && e instanceof Enemy && !(e instanceof VillagerSoldierEntity)).isEmpty();
+        if (danger) return; // FleeGoal handles escape
+        // tank repair first
+        var tanks = level().getEntitiesOfClass(TankEntity.class, getBoundingBox().inflate(24),
+                e -> e.isAlive() && e.getHealth() < e.getMaxHealth());
+        if (!tanks.isEmpty()) {
+            TankEntity tank = tanks.get(0);
+            if (distanceTo(tank) > 3.5) { getNavigation().moveTo(tank, 1.0); return; }
+            getNavigation().stop(); swing(InteractionHand.MAIN_HAND); tank.heal(8);
+            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, tank.getX(), tank.getY() + 1.2, tank.getZ(), 4, 0.4, 0.3, 0.4, 0.02);
+            return;
+        }
+        BlockPos work = com.teo.villagersoldiers.block.DefenseWorks.mostDamaged(sl, position(), 24);
+        if (work != null) {
+            Vec3 center = Vec3.atCenterOf(work);
+            if (position().distanceTo(center) > 3.0) { getNavigation().moveTo(center.x, work.getY(), center.z, 1.0); return; }
+            getNavigation().stop(); swing(InteractionHand.MAIN_HAND);
+            if (com.teo.villagersoldiers.block.DefenseWorks.repair(sl, work, 8) > 0) {
+                sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, center.x, center.y + 0.6, center.z, 4, 0.3, 0.3, 0.3, 0.02);
+                level().playSound(null, work, SoundEvents.ANVIL_USE, SoundSource.NEUTRAL, 0.25f, 1.4f);
+                addXp(1);
+            }
+            return;
+        }
+        // production
+        if (craftsmanProdCooldown > 0) { craftsmanProdCooldown -= 20; return; }
+        if (!level().isDay()) return;
+        SupplyCrateBlockEntity crate = null; double best = 32 * 32;
+        for (GlobalPos gp : SupplyCrateBlockEntity.REGISTRY) {
+            if (!gp.dimension().equals(sl.dimension())) continue;
+            double d = distanceToSqr(Vec3.atCenterOf(gp.pos()));
+            if (d < best && sl.getBlockEntity(gp.pos()) instanceof SupplyCrateBlockEntity c) { best = d; crate = c; }
+        }
+        if (crate == null) return;
+        ItemStack[] rotation = {new ItemStack(Items.ARROW, 16), new ItemStack(Items.IRON_HELMET),
+                new ItemStack(Items.IRON_CHESTPLATE), new ItemStack(Items.IRON_LEGGINGS),
+                new ItemStack(Items.IRON_BOOTS), new ItemStack(Items.IRON_SWORD),
+                new ItemStack(Items.BOW), new ItemStack(Items.SHIELD), new ItemStack(Items.ARROW, 16)};
+        ItemStack goods = rotation[Math.floorMod(craftsmanCycle, rotation.length)].copy();
+        for (int i = 0; i < crate.getContainerSize() && !goods.isEmpty(); i++) {
+            ItemStack slot = crate.getItem(i);
+            if (!slot.isEmpty() && ItemStack.isSameItemSameTags(slot, goods) && slot.getCount() < slot.getMaxStackSize()) {
+                int add = Math.min(goods.getCount(), slot.getMaxStackSize() - slot.getCount());
+                slot.grow(add); goods.shrink(add);
+            }
+        }
+        for (int i = 0; i < crate.getContainerSize() && !goods.isEmpty(); i++)
+            if (crate.getItem(i).isEmpty()) { crate.setItem(i, goods.copy()); goods.setCount(0); }
+        if (!goods.isEmpty()) return; // crate full, retry next check
+        crate.setChanged(); craftsmanCycle++; craftsmanProdCooldown = 6000; addXp(5);
+        swing(InteractionHand.MAIN_HAND);
+        sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 1.8, getZ(), 6, 0.3, 0.3, 0.3, 0.02);
+    }
+
+    private int dispelCooldown = 0; // 女神的庇护 10s
+    private int prayerCooldown = 0; // 忠实的信徒 60s
+    /** 女神的庇护 (dispel): clear negative effects from allies in heal radius, 10s cooldown. */
+    private void tickDispel() {
+        if (dispelCooldown > 0) { dispelCooldown--; return; }
+        if (tickCount % 10 != 0) return;
+        double radius = com.teo.villagersoldiers.item.GoddessArmorItem.hasFullSet(this) ? 20.0 : 16.0;
+        var negatives = java.util.List.of(MobEffects.POISON, MobEffects.WITHER, MobEffects.MOVEMENT_SLOWDOWN,
+                MobEffects.WEAKNESS, MobEffects.BLINDNESS, MobEffects.HUNGER, MobEffects.DIG_SLOWDOWN,
+                MobEffects.LEVITATION, MobEffects.DARKNESS, MobEffects.CONFUSION);
+        boolean any = false;
+        for (LivingEntity ally : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(radius),
+                e -> (e instanceof VillagerSoldierEntity || e instanceof Player || e instanceof Villager)
+                        && !(e instanceof Player hp && isHostileTo(hp)) && e.isAlive()
+                        && distanceToSqr(e) <= radius * radius)) {
+            for (var fx : negatives) if (ally.hasEffect(fx)) { ally.removeEffect(fx); any = true;
+                if (level() instanceof ServerLevel sl)
+                    sl.sendParticles(ParticleTypes.END_ROD, ally.getX(), ally.getY() + 1.4, ally.getZ(), 12, 0.4, 0.5, 0.4, 0.03); }
+        }
+        if (any) { dispelCooldown = 200; castingTicks = Math.max(castingTicks, 16);
+            level().playSound(null, blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.NEUTRAL, 0.9f, 1.8f); }
+    }
+    /** 忠实的信徒 (prayer): non-combat at barracks/guard post, every 60s party buff. */
+    private void tickPrayer() {
+        if (prayerCooldown > 0) { prayerCooldown--; return; }
+        if (tickCount % 20 != 0 || getTarget() != null) return;
+        boolean atPost = distanceToSqr(Vec3.atCenterOf(getGuardPos())) <= 64
+                || (hasValidBarracks() && distanceToSqr(Vec3.atCenterOf(barracksPos)) <= 256);
+        if (!atPost) return;
+        if (!level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(24),
+                e -> e instanceof Enemy && e.isAlive() && !(e instanceof VillagerSoldierEntity) && !isPurifiable(e)).isEmpty()) return;
+        prayerCooldown = 1200; castingTicks = Math.max(castingTicks, 40);
+        swing(InteractionHand.MAIN_HAND);
+        for (LivingEntity ally : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(16),
+                e -> (e instanceof VillagerSoldierEntity || e instanceof Player || e instanceof Villager)
+                        && !(e instanceof Player hp && isHostileTo(hp)) && e.isAlive() && distanceToSqr(e) <= 256)) {
+            ally.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 300, 0));
+            ally.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 300, 0));
+            ally.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 300, 0));
+            if (level() instanceof ServerLevel sl)
+                sl.sendParticles(ParticleTypes.END_ROD, ally.getX(), ally.getY() + 1.8, ally.getZ(), 16, 0.4, 0.6, 0.4, 0.03);
+        }
+        level().playSound(null, blockPosition(), SoundEvents.BELL_BLOCK, SoundSource.NEUTRAL, 0.8f, 1.2f);
+        if (level() instanceof ServerLevel sl) {
+            Component msg = Component.translatable("message.villagersoldiers.priest_prayer");
+            sl.players().stream().filter(pl -> pl.distanceToSqr(position()) < 64 * 64)
+                    .forEach(pl -> pl.displayClientMessage(msg, false));
+        }
+    }
+
+    /** v3.0.1: vanilla zombie villager (not zombie elite) near a priest is
+     *  protected from soldier targeting so it can be purified instead. */
+    static boolean isPurifiable(LivingEntity e) {
+        return e.getType() == EntityType.ZOMBIE_VILLAGER && e instanceof ZombieVillager zv && !zv.isConverting();
+    }
+    boolean priestNearby(LivingEntity e) {
+        return !level().getEntitiesOfClass(VillagerSoldierEntity.class, e.getBoundingBox().inflate(32),
+                s -> s.soldierClass == SoldierClass.PRIEST && s.isAlive()).isEmpty();
+    }
+    /** Purification: single vanilla zombie villager within 24 blocks,
+     *  converts in 3s via vanilla conversion (profession/trades preserved),
+     *  30s cooldown. Zombie elite (custom type) is never purified. */
+    private void tickPurify() {
+        if (purifyCooldown > 0) { purifyCooldown--; return; }
+        if (tickCount % 10 != 0) return;
+        ZombieVillager best = null;
+        for (ZombieVillager zv : level().getEntitiesOfClass(ZombieVillager.class, getBoundingBox().inflate(24),
+                z -> isPurifiable(z) && z.isAlive() && distanceToSqr(z) <= 24 * 24)) {
+            if (best == null || distanceToSqr(zv) < distanceToSqr(best)) best = zv;
+        }
+        if (best == null) return;
+        purifyCooldown = 600;
+        castingTicks = Math.max(castingTicks, 20);
+        swing(InteractionHand.MAIN_HAND);
+        // startConverting is private; manual conversion preserving data/trades
+        Villager cured = EntityType.VILLAGER.create(level());
+        if (cured == null) return;
+        CompoundTag tag = new CompoundTag();
+        best.saveWithoutId(tag); // VillagerData, Offers, Xp, Gossips preserved
+        cured.load(tag);
+        cured.moveTo(best.getX(), best.getY(), best.getZ(), best.getYRot(), best.getXRot());
+        cured.setHealth(Math.min(cured.getMaxHealth(), Math.max(10.0f, best.getHealth())));
+        cured.setPersistenceRequired();
+        best.discard();
+        level().addFreshEntity(cured);
+        best = null;
+        if (level() instanceof ServerLevel sl) {
+            sl.sendParticles(ParticleTypes.END_ROD, cured.getX(), cured.getY() + 1.2, cured.getZ(), 40, 0.5, 0.8, 0.5, 0.05);
+            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, cured.getX(), cured.getY() + 1.8, cured.getZ(), 16, 0.4, 0.4, 0.4, 0.02);
+            sl.sendParticles(ParticleTypes.ENCHANT, getX(), getY() + 1.6, getZ(), 20, 0.4, 0.5, 0.4, 0.05);
+        }
+        level().playSound(null, cured.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.NEUTRAL, 1.0f, 1.4f);
+        level().playSound(null, cured.blockPosition(), SoundEvents.ZOMBIE_VILLAGER_CURE, SoundSource.NEUTRAL, 1.0f, 1.0f);
+        addXp(20);
+    }
+
     private void tickPriestHeal() {
         if (priestHealCooldown > 0) { priestHealCooldown--; return; }
         double radius = com.teo.villagersoldiers.item.GoddessArmorItem.hasFullSet(this) ? 20.0 : 16.0;
@@ -1324,7 +1685,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             if (spearShotsLeft > 0 && cur != null && cur.isAlive() && cur instanceof Enemy) return cur;
             LivingEntity best = null;
             for (Mob e : level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(28),
-                    m -> m instanceof Enemy && m.isAlive() && !(m instanceof VillagerSoldierEntity)
+                    m -> m instanceof Enemy && m.isAlive() && !(m instanceof VillagerSoldierEntity) && !isPurifiable(m)
                             && !(ignoreTicks > 0 && m.getUUID().equals(ignoredTargetUUID))
                             && distanceToSqr(m) <= 28 * 28)) {
                 if (best == null || distanceToSqr(e) < distanceToSqr(best)) best = e;
@@ -1344,7 +1705,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                     if (away.distanceTo(guard) > 32)
                         away = guard.add(away.subtract(guard).normalize().scale(32));
                 }
-                getNavigation().moveTo(away.x, away.y, away.z, 1.2);
+                getNavigation().moveTo(away.x, away.y, away.z, 1.0); // v3.0.1 kite cap: 0.24 base, no multiplier
             } else if (dist > 26 || !hasLineOfSight(t)) {
                 getNavigation().moveTo(t, 1.1);
             } else getNavigation().stop();

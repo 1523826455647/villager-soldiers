@@ -13,7 +13,10 @@ public enum SoldierClass {
     // Priest (v3.0.0): HP 24, magic book, AoE heal + Goddess triple spear.
     // Heal (2 HP / 4s) and spear damage (5, undead 10) are fixed by spec and
     // do not scale with level; only max health grows (+2/level).
-    PRIEST("priest", 24.0, 2.0, 0.31, 2.0, 0.5);
+    PRIEST("priest", 24.0, 2.0, 0.24, 2.0, 0.5),
+    CRAFTSMAN("craftsman", 22.0, 2.0, 0.32, 2.0, 0.2),
+    MINER("miner", 22.0, 2.0, 0.32, 2.0, 0.2),
+    FARMER("farmer", 22.0, 2.0, 0.32, 2.0, 0.2);
 
     public final String id;
     public final double baseHealth;

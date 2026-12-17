@@ -11,7 +11,9 @@ import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -39,6 +41,9 @@ public final class ModState extends SavedData {
 
     /** Keys of villages whose natural garrison has already been spawned. */
     public final Set<String> garrisonDone = new HashSet<>();
+
+    /** Garrison records (v3.1.0 replenishment): key -> "cx,cy,cz,swords,archers,patrols,healers,lastReplenish". */
+    public final Map<String, String> garrisonRecords = new HashMap<>();
 
     /** Whether an undead invasion is currently running. */
     public boolean invasionActive;
@@ -92,6 +97,12 @@ public final class ModState extends SavedData {
             garrisons.add(StringTag.valueOf(key));
         }
         tag.put("garrisonDone", garrisons);
+        ListTag recs = new ListTag();
+        garrisonRecords.forEach((k, v) -> {
+            CompoundTag c = new CompoundTag();
+            c.putString("Key", k); c.putString("Val", v); recs.add(c);
+        });
+        tag.put("garrisonRecords", recs);
 
         tag.putBoolean("invasionActive", invasionActive);
         tag.putString("invasionDim", invasionDim == null ? "" : invasionDim);
@@ -125,6 +136,11 @@ public final class ModState extends SavedData {
             state.garrisonDone.add(garrisons.getString(i));
         }
 
+        ListTag recs = tag.getList("garrisonRecords", Tag.TAG_COMPOUND);
+        for (int i = 0; i < recs.size(); i++) {
+            CompoundTag c = recs.getCompound(i);
+            state.garrisonRecords.put(c.getString("Key"), c.getString("Val"));
+        }
         state.invasionActive = tag.getBoolean("invasionActive");
         state.invasionDim = tag.getString("invasionDim");
         state.invasionCenter = tag.contains("invasionCenter", Tag.TAG_LONG)

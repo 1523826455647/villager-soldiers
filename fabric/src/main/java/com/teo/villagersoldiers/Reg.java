@@ -98,6 +98,9 @@ public final class Reg {
     public static final EntityType<VillagerSoldierEntity> AMMO_RUNNER = soldierType("ammo_runner", SoldierClass.AMMO_RUNNER);
     public static final EntityType<VillagerSoldierEntity> CROSSBOWMAN = soldierType("crossbowman", SoldierClass.CROSSBOWMAN);
     public static final EntityType<VillagerSoldierEntity> PRIEST = soldierType("priest", SoldierClass.PRIEST);
+    public static final EntityType<VillagerSoldierEntity> CRAFTSMAN = soldierType("craftsman", SoldierClass.CRAFTSMAN);
+    public static final EntityType<VillagerSoldierEntity> MINER = soldierType("miner", SoldierClass.MINER);
+    public static final EntityType<VillagerSoldierEntity> FARMER = soldierType("farmer", SoldierClass.FARMER);
 
     // ------------------------------------------------------------------
     // Entities: undead legion + pillager captain (monsters)
@@ -209,6 +212,9 @@ public final class Reg {
     public static final Item AMMO_RUNNER_EGG = egg(AMMO_RUNNER, 0x8A6B3A, 0xE8E0C8);
     public static final Item CROSSBOWMAN_EGG = egg(CROSSBOWMAN, 0x5A3A2A, 0xC0392B);
     public static final Item PRIEST_EGG = egg(PRIEST, 0xF2EDE0, 0xD4AF37);
+    public static final Item CRAFTSMAN_EGG = egg(CRAFTSMAN, 0x6B4A2A, 0xD97B29);
+    public static final Item MINER_EGG = egg(MINER, 0x3A3A42, 0xF2C230);
+    public static final Item FARMER_EGG = egg(FARMER, 0x6B8E3A, 0xE8D44D);
     public static final Item ZOMBIE_INFANTRY_EGG = egg(ZOMBIE_INFANTRY, 0x2E4A2E, 0x8A8A8A);
     public static final Item SKELETON_CROSSBOWMAN_EGG = egg(SKELETON_CROSSBOWMAN, 0xC8C8C8, 0x3A3A3A);
     public static final Item WITCH_PRIEST_EGG = egg(WITCH_PRIEST, 0x3B2A4A, 0x7A4A9A);
@@ -317,6 +323,9 @@ public final class Reg {
         reg(BuiltInRegistries.ENTITY_TYPE, "ammo_runner", AMMO_RUNNER);
         reg(BuiltInRegistries.ENTITY_TYPE, "crossbowman", CROSSBOWMAN);
         reg(BuiltInRegistries.ENTITY_TYPE, "priest", PRIEST);
+        reg(BuiltInRegistries.ENTITY_TYPE, "craftsman", CRAFTSMAN);
+        reg(BuiltInRegistries.ENTITY_TYPE, "miner", MINER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "farmer", FARMER);
         reg(BuiltInRegistries.ENTITY_TYPE, "zombie_infantry", ZOMBIE_INFANTRY);
         reg(BuiltInRegistries.ENTITY_TYPE, "skeleton_crossbowman", SKELETON_CROSSBOWMAN);
         reg(BuiltInRegistries.ENTITY_TYPE, "witch_priest", WITCH_PRIEST);
@@ -366,6 +375,9 @@ public final class Reg {
         reg(BuiltInRegistries.ITEM, "ammo_runner_spawn_egg", AMMO_RUNNER_EGG);
         reg(BuiltInRegistries.ITEM, "crossbowman_spawn_egg", CROSSBOWMAN_EGG);
         reg(BuiltInRegistries.ITEM, "priest_spawn_egg", PRIEST_EGG);
+        reg(BuiltInRegistries.ITEM, "craftsman_spawn_egg", CRAFTSMAN_EGG);
+        reg(BuiltInRegistries.ITEM, "miner_spawn_egg", MINER_EGG);
+        reg(BuiltInRegistries.ITEM, "farmer_spawn_egg", FARMER_EGG);
         reg(BuiltInRegistries.ITEM, "zombie_infantry_spawn_egg", ZOMBIE_INFANTRY_EGG);
         reg(BuiltInRegistries.ITEM, "skeleton_crossbowman_spawn_egg", SKELETON_CROSSBOWMAN_EGG);
         reg(BuiltInRegistries.ITEM, "witch_priest_spawn_egg", WITCH_PRIEST_EGG);
@@ -408,6 +420,9 @@ public final class Reg {
         FabricDefaultAttributeRegistry.register(AMMO_RUNNER, VillagerSoldierEntity.createAttributes());
         FabricDefaultAttributeRegistry.register(CROSSBOWMAN, VillagerSoldierEntity.createAttributes());
         FabricDefaultAttributeRegistry.register(PRIEST, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(CRAFTSMAN, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(MINER, VillagerSoldierEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(FARMER, VillagerSoldierEntity.createAttributes());
         FabricDefaultAttributeRegistry.register(ZOMBIE_INFANTRY, UndeadLegion.ZombieInfantry.createAttributes());
         FabricDefaultAttributeRegistry.register(SKELETON_CROSSBOWMAN, UndeadLegion.SkeletonCrossbowman.createAttributes());
         FabricDefaultAttributeRegistry.register(WITCH_PRIEST, UndeadLegion.WitchPriest.createAttributes());
@@ -437,6 +452,9 @@ public final class Reg {
                     output.accept(AMMO_RUNNER_EGG);
                     output.accept(CROSSBOWMAN_EGG);
                     output.accept(PRIEST_EGG);
+                    output.accept(CRAFTSMAN_EGG);
+                    output.accept(MINER_EGG);
+                    output.accept(FARMER_EGG);
                     output.accept(SUPPLY_CRATE_ITEM);
                     output.accept(BARRACKS_ITEM);
                     output.accept(ARROW_TOWER_ITEM);
