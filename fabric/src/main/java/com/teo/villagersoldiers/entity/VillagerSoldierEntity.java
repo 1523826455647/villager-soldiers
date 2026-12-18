@@ -2,8 +2,11 @@ package com.teo.villagersoldiers.entity;
 
 import com.teo.villagersoldiers.Reg;
 import com.teo.villagersoldiers.SoldierClass;
+import com.teo.villagersoldiers.block.ArrowSlitBlock;
 import com.teo.villagersoldiers.block.ArrowTowerBlockEntity;
 import com.teo.villagersoldiers.block.BarracksBlockEntity;
+import com.teo.villagersoldiers.block.FortressGateBlock;
+import com.teo.villagersoldiers.block.PortcullisBlock;
 import com.teo.villagersoldiers.block.SupplyCrateBlockEntity;
 import com.teo.villagersoldiers.menu.SoldierMenu;
 import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory;
@@ -45,9 +48,11 @@ import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.OpenDoorGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.Boat;
@@ -61,6 +66,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ArmorItem;
+import net.minecraft.world.item.ArrowItem;
 import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.BoatItem;
 import net.minecraft.world.item.MinecartItem;
@@ -70,12 +77,25 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -164,6 +184,10 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         registerGoals(); // Mob constructor called it before soldierClass was set; redo now
         if (cls == SoldierClass.PATROL) entityData.set(DATA_MODE, MODE_PATROL);
         setPersistenceRequired();
+        if (getNavigation() instanceof GroundPathNavigation nav) {
+            nav.setCanOpenDoors(true);
+            nav.setCanPassDoors(true);
+        }
         // Reg registers one shared createAttributes() for every class, so
         // stamp the real per-class base values here (both sides, so the
         // client max-health agrees). Level growth is applied on top.
@@ -381,7 +405,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                 inventory.setItem(5, ItemStack.EMPTY);
                 setArmor(Items.CHAINMAIL_HELMET, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, Items.CHAINMAIL_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.BREAD, 8));
-                inventory.setItem(7, new ItemStack(Items.ARROW, 32));
+                inventory.setItem(7, new ItemStack(Items.ARROW, 64));
             }
             case AMMO_RUNNER -> {
                 setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
@@ -504,6 +528,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     protected void registerGoals() {
         if (soldierClass == null) return; // called from Mob constructor before field init
         goalSelector.addGoal(0, new FloatGoal(this));
+        goalSelector.addGoal(0, new OpenDoorGoal(this, true));
         goalSelector.addGoal(1, new EatFoodGoal());
         goalSelector.addGoal(2, new RetreatGoal());
         if (soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.CAVALRY
@@ -867,10 +892,12 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         // Reliable target acquisition (mounted riders can fail vanilla
         // sight checks): normal scan 24, mop-up scan 64 leashed to post.
         if (!retreating && !isNonCombat() && getTarget() == null && tickCount % 10 == 0) {
-            // hunter longbow archers scan to 34 so the 32-block range is usable (v2.7)
+            // hunter longbow archers and crossbowmen scan to 34 so 32-block range is usable
             // priest spear range is 28, so scan a little beyond it
-            List<Mob> foes = scanFoes(pursuing ? PURSUIT_RADIUS
-                    : (hasLongbow() ? 34 : (soldierClass == SoldierClass.PRIEST ? 30 : 24)), pursuing);
+            double scan = pursuing ? PURSUIT_RADIUS
+                    : (soldierClass == SoldierClass.PRIEST ? 30
+                    : ((hasLongbow() || soldierClass == SoldierClass.CROSSBOWMAN) ? 34 : 24));
+            List<Mob> foes = scanFoes(scan, pursuing);
             if (!foes.isEmpty()) setTarget(foes.get(0));
         }
         // Alarm: an engaged soldier calls guard/patrol allies within 48.
@@ -941,14 +968,23 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         }
     }
 
-    /** Enemies in range, evokers first (they summon vexes forever if ignored). */
+    /** Enemies in range, prioritizing shootable foes for ranged soldiers, then evokers. */
     private List<Mob> scanFoes(double radius, boolean leashToGuard) {
         Vec3 guardCenter = Vec3.atCenterOf(getGuardPos());
         List<Mob> foes = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(radius),
                 e -> e instanceof Enemy && e.isAlive() && !(e instanceof VillagerSoldierEntity)
                         && !(ignoreTicks > 0 && e.getUUID().equals(ignoredTargetUuid))
+                        && !(Math.abs(e.getY() - getY()) > 12.0 && !canShootTarget(e))
                         && (!leashToGuard || e.position().distanceToSqr(guardCenter) <= PURSUIT_RADIUS * PURSUIT_RADIUS));
+        boolean rangedLoS = soldierClass == SoldierClass.ARCHER || soldierClass == SoldierClass.CROSSBOWMAN
+                || soldierClass == SoldierClass.PRIEST;
+        java.util.Map<Mob, Integer> losMap = rangedLoS ? new java.util.IdentityHashMap<>() : null;
         foes.sort((a, b) -> {
+            if (rangedLoS) {
+                int sa = losMap.computeIfAbsent(a, m -> canShootTarget(m) ? 0 : 1);
+                int sb = losMap.computeIfAbsent(b, m -> canShootTarget(m) ? 0 : 1);
+                if (sa != sb) return Integer.compare(sa, sb);
+            }
             int pa = a instanceof Evoker ? 0 : 1, pb = b instanceof Evoker ? 0 : 1;
             return pa != pb ? Integer.compare(pa, pb) : Double.compare(distanceToSqr(a), distanceToSqr(b));
         });
@@ -1130,6 +1166,28 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
 
     @Override public boolean removeWhenFarAway(double dist) { return false; }
     @Override public SoundSource getSoundSource() { return SoundSource.NEUTRAL; }
+
+    @Override
+    public void hurtArmor(DamageSource source, float damage) {
+        if (level().isClientSide || damage <= 0.0f) return;
+        int dmg = Math.max(1, (int) (damage / 4.0f));
+        EquipmentSlot[] slots = { EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET };
+        boolean changed = false;
+        for (int i = 0; i < slots.length; i++) {
+            int invSlot = i + 1;
+            ItemStack stack = inventory.getItem(invSlot);
+            if (!(stack.getItem() instanceof ArmorItem) || !stack.isDamageableItem()) continue;
+            if (!stack.canBeHurtBy(source)) continue;
+            int beforeDamage = stack.getDamageValue();
+            int beforeCount = stack.getCount();
+            stack.hurtAndBreak(dmg, this, slots[i]);
+            if (stack.isEmpty()) inventory.setItem(invSlot, ItemStack.EMPTY);
+            if (stack.isEmpty() || stack.getCount() != beforeCount || stack.getDamageValue() != beforeDamage) {
+                changed = true;
+            }
+        }
+        if (changed) syncEquipment();
+    }
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
@@ -1449,15 +1507,41 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     private int farmerWheat = 0;
 
     private SupplyCrateBlockEntity nearestWorkerCrate(ServerLevel sl, double radius) {
+        return nearestWorkerCrateFor(sl, radius, null);
+    }
+    private SupplyCrateBlockEntity nearestWorkerCrateFor(ServerLevel sl, double radius, java.util.List<ItemStack> carrying) {
         SupplyCrateBlockEntity crate = null; double best = radius * radius;
         for (GlobalPos gp : SupplyCrateBlockEntity.REGISTRY) {
             if (!gp.dimension().equals(sl.dimension())) continue;
             double d = distanceToSqr(Vec3.atCenterOf(gp.pos()));
-            if (d < best && sl.getBlockEntity(gp.pos()) instanceof SupplyCrateBlockEntity c) {
+            if (d < best && sl.hasChunkAt(gp.pos()) && sl.getBlockEntity(gp.pos()) instanceof SupplyCrateBlockEntity c) {
+                if (carrying != null && !carrying.isEmpty() && !canCrateAcceptAny(c, carrying)) continue;
                 best = d; crate = c; workerCratePos = gp.pos();
             }
         }
         return crate;
+    }
+    private static boolean canCrateAcceptAny(SupplyCrateBlockEntity crate, java.util.List<ItemStack> goodsList) {
+        for (ItemStack goods : goodsList) {
+            if (goods.isEmpty()) continue;
+            for (int i = 0; i < crate.getContainerSize(); i++) {
+                ItemStack slot = crate.getItem(i);
+                if (slot.isEmpty()) return true;
+                if (ItemStack.isSameItemSameComponents(slot, goods) && slot.getCount() < slot.getMaxStackSize()) return true;
+            }
+        }
+        return false;
+    }
+    private static boolean canCrateAcceptFull(SupplyCrateBlockEntity crate, ItemStack stack) {
+        if (stack.isEmpty()) return true;
+        int remaining = stack.getCount();
+        for (int i = 0; i < crate.getContainerSize() && remaining > 0; i++) {
+            ItemStack slot = crate.getItem(i);
+            if (slot.isEmpty()) remaining -= stack.getMaxStackSize();
+            else if (ItemStack.isSameItemSameComponents(slot, stack) && slot.getCount() < slot.getMaxStackSize())
+                remaining -= (slot.getMaxStackSize() - slot.getCount());
+        }
+        return remaining <= 0;
     }
     private boolean workerDanger() {
         return !level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(10),
@@ -1465,23 +1549,24 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     }
     /** Insert into crate, return true if fully stored. */
     private boolean insertWorkerGoods(SupplyCrateBlockEntity crate, ItemStack goods) {
+        int before = goods.getCount();
         for (int i = 0; i < crate.getContainerSize() && !goods.isEmpty(); i++) {
             ItemStack slot = crate.getItem(i);
-            if (!slot.isEmpty() && slot.is(goods.getItem()) && slot.getCount() < slot.getMaxStackSize()) {
+            if (!slot.isEmpty() && ItemStack.isSameItemSameComponents(slot, goods) && slot.getCount() < slot.getMaxStackSize()) {
                 int add = Math.min(goods.getCount(), slot.getMaxStackSize() - slot.getCount());
                 slot.grow(add); goods.shrink(add);
             }
         }
         for (int i = 0; i < crate.getContainerSize() && !goods.isEmpty(); i++)
             if (crate.getItem(i).isEmpty()) { crate.setItem(i, goods.copy()); goods.setCount(0); }
-        if (goods.isEmpty()) crate.setChanged();
+        if (goods.getCount() != before) crate.setChanged();
         return goods.isEmpty();
     }
     private boolean depositWorkerCarrying(ServerLevel sl) {
-        SupplyCrateBlockEntity crate = nearestWorkerCrate(sl, 32);
+        SupplyCrateBlockEntity crate = nearestWorkerCrateFor(sl, 32, workerCarrying);
         if (crate == null || workerCratePos == null) return false;
         if (distanceToSqr(Vec3.atCenterOf(workerCratePos)) > 9) {
-            getNavigation().moveTo(workerCratePos.getX() + 0.5, workerCratePos.getY(), workerCratePos.getZ() + 0.5, 1.0);
+            navigateToBlock(workerCratePos, 1.0);
             return false;
         }
         getNavigation().stop();
@@ -1644,31 +1729,36 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         // production
         if (craftsmanProdCooldown > 0) { craftsmanProdCooldown -= 20; return; }
         if (!level().isDay()) return;
-        SupplyCrateBlockEntity crate = null; double best = 32 * 32;
+        record CrateDist(SupplyCrateBlockEntity crate, double distSqr) {}
+        java.util.List<CrateDist> crates = new java.util.ArrayList<>();
         for (GlobalPos gp : SupplyCrateBlockEntity.REGISTRY) {
             if (!gp.dimension().equals(sl.dimension())) continue;
             double d = distanceToSqr(Vec3.atCenterOf(gp.pos()));
-            if (d < best && sl.getBlockEntity(gp.pos()) instanceof SupplyCrateBlockEntity c) { best = d; crate = c; }
+            if (d <= 32.0 * 32.0 && sl.hasChunkAt(gp.pos())
+                    && sl.getBlockEntity(gp.pos()) instanceof SupplyCrateBlockEntity c) {
+                crates.add(new CrateDist(c, d));
+            }
         }
-        if (crate == null) return;
+        if (crates.isEmpty()) return;
+        crates.sort(java.util.Comparator.comparingDouble(CrateDist::distSqr));
         ItemStack[] rotation = {new ItemStack(Items.ARROW, 16), new ItemStack(Items.IRON_HELMET),
                 new ItemStack(Items.IRON_CHESTPLATE), new ItemStack(Items.IRON_LEGGINGS),
                 new ItemStack(Items.IRON_BOOTS), new ItemStack(Items.IRON_SWORD),
                 new ItemStack(Items.BOW), new ItemStack(Items.SHIELD), new ItemStack(Items.ARROW, 16)};
-        ItemStack goods = rotation[Math.floorMod(craftsmanCycle, rotation.length)].copy();
-        for (int i = 0; i < crate.getContainerSize() && !goods.isEmpty(); i++) {
-            ItemStack slot = crate.getItem(i);
-            if (!slot.isEmpty() && ItemStack.isSameItemSameComponents(slot, goods) && slot.getCount() < slot.getMaxStackSize()) {
-                int add = Math.min(goods.getCount(), slot.getMaxStackSize() - slot.getCount());
-                slot.grow(add); goods.shrink(add);
+        for (int step = 0; step < rotation.length; step++) {
+            ItemStack goods = rotation[Math.floorMod(craftsmanCycle + step, rotation.length)].copy();
+            for (CrateDist cd : crates) {
+                if (cd.crate.canAcceptProducedItem(goods) && canCrateAcceptFull(cd.crate, goods)) {
+                    insertWorkerGoods(cd.crate, goods);
+                    craftsmanCycle += step + 1;
+                    craftsmanProdCooldown = 6000;
+                    addXp(5);
+                    swing(InteractionHand.MAIN_HAND);
+                    sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 1.8, getZ(), 6, 0.3, 0.3, 0.3, 0.02);
+                    return;
+                }
             }
         }
-        for (int i = 0; i < crate.getContainerSize() && !goods.isEmpty(); i++)
-            if (crate.getItem(i).isEmpty()) { crate.setItem(i, goods.copy()); goods.setCount(0); }
-        if (!goods.isEmpty()) return; // crate full, retry next check
-        crate.setChanged(); craftsmanCycle++; craftsmanProdCooldown = 6000; addXp(5);
-        swing(InteractionHand.MAIN_HAND);
-        sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 1.8, getZ(), 6, 0.3, 0.3, 0.3, 0.02);
     }
 
     private int dispelCooldown = 0; // 女神的庇护 10s
@@ -1839,7 +1929,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                         away = guard.add(away.subtract(guard).normalize().scale(32));
                 }
                 getNavigation().moveTo(away.x, away.y, away.z, 1.0); // v3.0.1 kite cap: 0.24 base, no multiplier
-            } else if (dist > 24) {
+            } else if (dist > 24 || !hasLineOfSight(t)) {
                 getNavigation().moveTo(t, 1.1);
             } else getNavigation().stop();
 
@@ -1911,57 +2001,187 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         }
     }
 
+    private boolean isParapetOrPermeable(BlockPos bp) {
+        BlockState st = level().getBlockState(bp);
+        if (st.isAir()) return true;
+        Block b = st.getBlock();
+        if (b instanceof ArrowSlitBlock || b instanceof PortcullisBlock
+                || b instanceof FortressGateBlock || b instanceof SlabBlock
+                || b instanceof StairBlock || b instanceof WallBlock
+                || b instanceof FenceBlock || b instanceof IronBarsBlock) {
+            return true;
+        }
+        VoxelShape shape = st.getCollisionShape(level(), bp);
+        return shape.isEmpty() || shape.bounds().maxY <= 0.75;
+    }
+
+    private boolean isOpenPoint(Vec3 p) {
+        BlockPos bp = BlockPos.containing(p);
+        VoxelShape shape = level().getBlockState(bp).getCollisionShape(level(), bp);
+        if (shape.isEmpty()) return true;
+        Vec3 local = p.subtract(bp.getX(), bp.getY(), bp.getZ());
+        for (AABB box : shape.toAabbs()) {
+            if (box.inflate(0.05).contains(local)) return false;
+        }
+        return true;
+    }
+
+    private boolean canClearHit(Vec3 from, Vec3 aim) {
+        return level().clip(new ClipContext(from, aim, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this))
+                .getType() == HitResult.Type.MISS;
+    }
+
+    private Vec3 findRangedShotOrigin(LivingEntity target) {
+        Vec3 aimMid = new Vec3(target.getX(), target.getY(0.50), target.getZ());
+        Vec3 aimHigh = new Vec3(target.getX(), target.getY(0.75), target.getZ());
+        Vec3 eye = new Vec3(getX(), getEyeY() - 0.1, getZ());
+        if (canClearHit(eye, aimMid) || canClearHit(eye, aimHigh)) return eye;
+        double hdx = target.getX() - getX();
+        double hdz = target.getZ() - getZ();
+        double hlen = Math.sqrt(hdx * hdx + hdz * hdz);
+        double hx = hlen > 1e-4 ? hdx / hlen : 0.0;
+        double hz = hlen > 1e-4 ? hdz / hlen : 0.0;
+        Vec3[] cands = {
+                eye.add(0, 0.45, 0),
+                eye.add(hx * 0.85, 0.15, hz * 0.85),
+                eye.add(hx * 1.15, 0.35, hz * 1.15),
+                eye.add(hx * 1.15, -0.15, hz * 1.15)
+        };
+        for (Vec3 cand : cands) {
+            boolean pathClear = true;
+            for (int s = 1; s <= 4; s++) {
+                if (!isParapetOrPermeable(BlockPos.containing(eye.lerp(cand, s * 0.25)))) {
+                    pathClear = false;
+                    break;
+                }
+            }
+            if (pathClear && isOpenPoint(cand) && (canClearHit(cand, aimMid) || canClearHit(cand, aimHigh))) {
+                return cand;
+            }
+        }
+        return null;
+    }
+
+    private boolean canShootTarget(LivingEntity target) {
+        return findRangedShotOrigin(target) != null;
+    }
+
+    private boolean canShootFromPos(BlockPos standPos, LivingEntity target) {
+        Vec3 aimMid = new Vec3(target.getX(), target.getY(0.50), target.getZ());
+        Vec3 aimHigh = new Vec3(target.getX(), target.getY(0.75), target.getZ());
+        Vec3 eye = new Vec3(standPos.getX() + 0.5, standPos.getY() + getEyeHeight() - 0.1, standPos.getZ() + 0.5);
+        return canClearHit(eye, aimMid) || canClearHit(eye, aimHigh);
+    }
+
+    private @Nullable Path findFiringPath(LivingEntity target) {
+        double hdx = target.getX() - getX();
+        double hdz = target.getZ() - getZ();
+        double hlen = Math.sqrt(hdx * hdx + hdz * hdz);
+        if (hlen < 1e-4) return null;
+        double hx = hdx / hlen;
+        double hz = hdz / hlen;
+        double px = -hz;
+        double pz = hx;
+        int baseY = blockPosition().getY();
+        for (int fwd : new int[]{0, 2}) {
+            for (int lat : new int[]{2, -2, 1, -1, 3, -3, 4, -4}) {
+                int cx = (int) Math.floor(getX() + px * lat + hx * fwd);
+                int cz = (int) Math.floor(getZ() + pz * lat + hz * fwd);
+                for (int dy : new int[]{0, 1, -1}) {
+                    BlockPos p = new BlockPos(cx, baseY + dy, cz);
+                    if (!isWalkableStandPos(p)) continue;
+                    if (canShootFromPos(p, target)) {
+                        Path path = getNavigation().createPath(p, 0);
+                        if (path != null && path.canReach()) return path;
+                    }
+                    break;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void repositionForShot(LivingEntity target, double speed) {
+        Path vantage = findFiringPath(target);
+        if (vantage != null) getNavigation().moveTo(vantage, speed);
+        else getNavigation().moveTo(target, speed);
+    }
+
     /** Hunter longbow in main hand or weapon slot (v2.7). */
     boolean hasLongbow() {
         return getMainHandItem().is(com.teo.villagersoldiers.Reg.HUNTER_LONGBOW)
                 || inventory.getItem(0).is(com.teo.villagersoldiers.Reg.HUNTER_LONGBOW);
     }
 
-    /** Archer: kite inside 8 blocks, shoot to 24 (32 with hunter longbow). */
+    /** Archer: kite inside 8 blocks on flat ground, reposition around pillars, shoot to 24 (32 with hunter longbow). */
     class ArcherGoal extends Goal {
         private int shootCooldown = 0;
+        private int repathTicks = 0;
         ArcherGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        @Override public boolean requiresUpdateEveryTick() { return true; }
         @Override public boolean canUse() {
             LivingEntity t = getTarget();
             return t != null && t.isAlive() && eatingTicks <= 0;
         }
+        @Override public void start() { repathTicks = 0; }
+        @Override public void stop() { repathTicks = 0; }
         @Override public void tick() {
             LivingEntity t = getTarget();
             if (t == null) return;
             double dist = distanceTo(t);
             aimingTicks = 10;
             getLookControl().setLookAt(t, 30f, 30f);
-            if (dist < 8) {
-                Vec3 away = position().subtract(t.position()).normalize().scale(8).add(position());
-                if (getMode() == MODE_GUARD || getMode() == MODE_PATROL) {
-                    Vec3 guard = Vec3.atCenterOf(getGuardPos());
-                    if (away.distanceTo(guard) > 32)
-                        away = guard.add(away.subtract(guard).normalize().scale(32));
-                }
-                getNavigation().moveTo(away.x, away.y, away.z, 1.2);
-            } else if (dist > (hasLongbow() ? 30 : 22)) {
-                getNavigation().moveTo(t, 1.1);
-            } else getNavigation().stop();
-            if (shootCooldown > 0) shootCooldown--;
-            // Hunter longbow (v2.7): range 24 -> 32, velocity 1.6 -> 2.2,
-            // tighter spread; base damage scaled so dealt damage is unchanged.
+            if (repathTicks > 0) repathTicks--;
+            Vec3 shotOrigin = findRangedShotOrigin(t);
+            boolean canShoot = shotOrigin != null;
+            boolean elevated = getY() - t.getY() >= 2.5;
             boolean longbow = hasLongbow();
-            if (dist <= (longbow ? 32 : 24) && shootCooldown <= 0 && hasLineOfSight(t)) {
-                shootArrow(t, longbow ? 2.2f : 1.6f, longbow ? 2.0f : 4.0f,
+            boolean shouldKite = !elevated && ((canShoot && dist < 8) || dist < 4.5);
+            if (shouldKite) {
+                if (repathTicks <= 0 || getNavigation().isDone()) {
+                    Vec3 away = position().subtract(t.position()).normalize().scale(8).add(position());
+                    if (getMode() == MODE_GUARD || getMode() == MODE_PATROL) {
+                        Vec3 guard = Vec3.atCenterOf(getGuardPos());
+                        if (away.distanceTo(guard) > 32)
+                            away = guard.add(away.subtract(guard).normalize().scale(32));
+                    }
+                    getNavigation().moveTo(away.x, away.y, away.z, 1.2);
+                    repathTicks = 10;
+                }
+            } else if (!canShoot) {
+                if (repathTicks <= 0 || getNavigation().isDone()) {
+                    repositionForShot(t, 1.15);
+                    repathTicks = 10;
+                }
+            } else if (dist > (longbow ? 30 : 22)) {
+                if (repathTicks <= 0 || getNavigation().isDone()) {
+                    getNavigation().moveTo(t, 1.1);
+                    repathTicks = 10;
+                }
+            } else {
+                getNavigation().stop();
+                repathTicks = 0;
+            }
+            if (shootCooldown > 0) shootCooldown--;
+            if (dist <= (longbow ? 32 : 24) && shootCooldown <= 0 && canShoot) {
+                shootArrow(t, shotOrigin, longbow ? 2.2f : 1.6f, longbow ? 2.0f : 4.0f,
                         arrowDamage() / (longbow ? 2.75 : 2.0));
-                shootCooldown = Math.max(25, 45 - getSoldierLevel());
+                shootCooldown = Math.max(20, 38 - getSoldierLevel());
             }
         }
     }
 
-    private void shootArrow(LivingEntity target, float velocity, float inaccuracy, double baseDamage) {
+    private void shootArrow(LivingEntity target, Vec3 shotOrigin, float velocity, float inaccuracy, double baseDamage) {
         Arrow arrow = new Arrow(level(), this, new ItemStack(Items.ARROW), null);
-        double dx = target.getX() - getX();
-        double dy = target.getY(0.6) - arrow.getY();
-        double dz = target.getZ() - getZ();
+        arrow.setPos(shotOrigin.x, shotOrigin.y, shotOrigin.z);
+        double dx = target.getX() - shotOrigin.x;
+        double dy = target.getY(0.6) - shotOrigin.y;
+        double dz = target.getZ() - shotOrigin.z;
         double horiz = Math.sqrt(dx * dx + dz * dz);
         // longbow (velocity 2.2): quadratic drop compensation for 32-block shots
-        arrow.shoot(dx, dy + (velocity > 2.0f ? horiz * horiz / 190.0 : horiz * 0.12), dz, velocity, inaccuracy);
+        double aimDy = (horiz < 1.5 && dy < -1.0) ? dy
+                : dy + (velocity > 2.0f ? horiz * horiz / 190.0 : horiz * 0.12);
+        arrow.shoot(dx, aimDy, dz, velocity, inaccuracy);
         arrow.setBaseDamage(baseDamage); // dealt damage = base * velocity factor
         arrow.setCritArrow(true);
         level().addFreshEntity(arrow);
@@ -1997,29 +2217,48 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     }
 
     /**
-     * Crossbowman: 4s reload, ~12 damage shield-piercing bolt, range 32,
-     * prioritizes the highest-health enemy in range (anti-elite/boss).
-     * Consumes backpack arrows; resupplies from a crate when low.
+     * Crossbowman: 3s reload, ~12 damage shield-piercing bolt, range 32,
+     * prioritizes shootable highest-health enemy in range (anti-elite/boss).
+     * Consumes backpack arrows; resupplies from a crate when empty.
      */
     class CrossbowGoal extends Goal {
         private int reloadTicks = 0;
+        private int repathTicks = 0;
         private LivingEntity cachedTarget = null;
         private int cacheTicks = 0;
         CrossbowGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        @Override public boolean requiresUpdateEveryTick() { return true; }
         @Override public boolean canUse() {
-            return eatingTicks <= 0 && pickTarget() != null;
+            if (eatingTicks > 0) return false;
+            if (carriedArrows() <= 0 && supplyCooldown <= 0 && findSupplyCrate() != null) return false;
+            return pickTarget() != null;
         }
+        @Override public void start() { repathTicks = 0; }
+        @Override public void stop() { repathTicks = 0; }
         private LivingEntity pickTarget() {
             LivingEntity cur = getTarget();
             if (cur instanceof Player hp && isHostileTo(hp) && hp.isAlive()) return hp;
-            if (cachedTarget != null && cachedTarget.isAlive() && --cacheTicks > 0)
+            if (cachedTarget != null && cachedTarget.isAlive()
+                    && !(ignoreTicks > 0 && cachedTarget.getUUID().equals(ignoredTargetUuid))
+                    && !(isPurifiable(cachedTarget) && priestNearby(cachedTarget))
+                    && canShootTarget(cachedTarget)
+                    && --cacheTicks > 0)
                 return cachedTarget;
             cacheTicks = 10;
-            LivingEntity best = null;
+            LivingEntity bestVisible = null;
+            LivingEntity bestFallback = null;
             for (Mob e : level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(32),
-                    m -> m instanceof Enemy && m.isAlive() && !(m instanceof VillagerSoldierEntity))) {
-                if (best == null || e.getHealth() > best.getHealth()) best = e;
+                    m -> m instanceof Enemy && m.isAlive() && !(m instanceof VillagerSoldierEntity)
+                            && !(ignoreTicks > 0 && m.getUUID().equals(ignoredTargetUuid))
+                            && !(isPurifiable(m) && priestNearby(m))
+                            && !(Math.abs(m.getY() - getY()) > 12.0 && !canShootTarget(m)))) {
+                if (canShootTarget(e)) {
+                    if (bestVisible == null || e.getHealth() > bestVisible.getHealth()) bestVisible = e;
+                } else {
+                    if (bestFallback == null || e.getHealth() > bestFallback.getHealth()) bestFallback = e;
+                }
             }
+            LivingEntity best = bestVisible != null ? bestVisible : bestFallback;
             cachedTarget = best;
             if (best != null) setTarget(best);
             return best;
@@ -2027,7 +2266,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         private boolean consumeArrow() {
             for (int i = 6; i < INV_SIZE; i++) {
                 ItemStack s = inventory.getItem(i);
-                if (s.is(Items.ARROW)) { s.shrink(1); return true; }
+                if (s.getItem() instanceof ArrowItem) { s.shrink(1); return true; }
             }
             return false;
         }
@@ -2037,33 +2276,54 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             double dist = distanceTo(t);
             aimingTicks = 10;
             getLookControl().setLookAt(t, 30f, 30f);
-            if (dist < 14) {
-                Vec3 away = position().subtract(t.position()).normalize().scale(16).add(position());
-                if (getMode() == MODE_GUARD || getMode() == MODE_PATROL) {
-                    Vec3 guard = Vec3.atCenterOf(getGuardPos());
-                    if (away.distanceTo(guard) > 40)
-                        away = guard.add(away.subtract(guard).normalize().scale(40));
+            if (repathTicks > 0) repathTicks--;
+            Vec3 shotOrigin = findRangedShotOrigin(t);
+            boolean canShoot = shotOrigin != null;
+            boolean elevated = getY() - t.getY() >= 2.5;
+            boolean shouldKite = !elevated && ((canShoot && dist < 12) || dist < 4.5);
+            if (shouldKite) {
+                if (repathTicks <= 0 || getNavigation().isDone()) {
+                    Vec3 away = position().subtract(t.position()).normalize().scale(16).add(position());
+                    if (getMode() == MODE_GUARD || getMode() == MODE_PATROL) {
+                        Vec3 guard = Vec3.atCenterOf(getGuardPos());
+                        if (away.distanceTo(guard) > 40)
+                            away = guard.add(away.subtract(guard).normalize().scale(40));
+                    }
+                    getNavigation().moveTo(away.x, away.y, away.z, 1.35);
+                    repathTicks = 10;
                 }
-                getNavigation().moveTo(away.x, away.y, away.z, 1.35);
+            } else if (!canShoot) {
+                if (repathTicks <= 0 || getNavigation().isDone()) {
+                    repositionForShot(t, 1.15);
+                    repathTicks = 10;
+                }
             } else if (dist > 28) {
-                getNavigation().moveTo(t, 1.1);
-            } else getNavigation().stop();
+                if (repathTicks <= 0 || getNavigation().isDone()) {
+                    getNavigation().moveTo(t, 1.1);
+                    repathTicks = 10;
+                }
+            } else {
+                getNavigation().stop();
+                repathTicks = 0;
+            }
             if (reloadTicks > 0) reloadTicks--;
-            if (dist <= 32 && reloadTicks <= 0 && hasLineOfSight(t) && consumeArrow()) {
+            if (dist <= 32 && reloadTicks <= 0 && canShoot && consumeArrow()) {
                 double dmg = 12.0 + (getSoldierLevel() - 1) * soldierClass.powerPerLevel;
                 PierceArrow bolt = new PierceArrow(level(), VillagerSoldierEntity.this, (float) dmg);
-                double dx = t.getX() - getX();
-                double dy = t.getY(0.6) - bolt.getY();
-                double dz = t.getZ() - getZ();
+                bolt.setPos(shotOrigin.x, shotOrigin.y, shotOrigin.z);
+                double dx = t.getX() - shotOrigin.x;
+                double dy = t.getY(0.6) - shotOrigin.y;
+                double dz = t.getZ() - shotOrigin.z;
                 double horiz = Math.sqrt(dx * dx + dz * dz);
-                bolt.shoot(dx, dy + horiz * 0.08, dz, 2.0f, 1.5f);
+                double aimDy = (horiz < 1.5 && dy < -1.0) ? dy : dy + horiz * 0.08;
+                bolt.shoot(dx, aimDy, dz, 2.0f, 1.5f);
                 bolt.setBaseDamage(dmg / 2.0); // damage = base * velocity (~2.0)
                 bolt.setCritArrow(true);
                 bolt.setPierceLevel((byte) 1); // Piercing I
                 level().addFreshEntity(bolt);
                 level().playSound(null, blockPosition(), SoundEvents.CROSSBOW_SHOOT,
                         SoundSource.NEUTRAL, 1.0f, 1.0f);
-                reloadTicks = 80; // 4s reload
+                reloadTicks = 60; // 3s reload
             }
         }
     }
@@ -2072,13 +2332,16 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     class PatrolCombatGoal extends Goal {
         private int shootCooldown = 0;
         private int meleeCooldown = 0;
+        private int repathTicks = 0;
         private boolean bowOut = false;
         PatrolCombatGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        @Override public boolean requiresUpdateEveryTick() { return true; }
         @Override public boolean canUse() {
             LivingEntity t = getTarget();
             return t != null && t.isAlive() && eatingTicks <= 0;
         }
-        @Override public void stop() { swapWeapon(false); }
+        @Override public void start() { repathTicks = 0; }
+        @Override public void stop() { repathTicks = 0; swapWeapon(false); }
         private void swapWeapon(boolean bow) {
             if (bow == bowOut) return;
             bowOut = bow;
@@ -2091,24 +2354,42 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             if (t == null) return;
             double dist = distanceTo(t);
             getLookControl().setLookAt(t, 30f, 30f);
+            if (repathTicks > 0) repathTicks--;
             if (shootCooldown > 0) shootCooldown--;
             if (meleeCooldown > 0) meleeCooldown--;
             if (dist > 8) {
                 swapWeapon(true);
                 aimingTicks = 10;
+                Vec3 shotOrigin = findRangedShotOrigin(t);
+                boolean canShoot = shotOrigin != null;
                 // Knights press forward under bow fire instead of sniping.
                 double closeRange = soldierClass == SoldierClass.KNIGHT ? 14 : 22;
-                if (dist > closeRange) getNavigation().moveTo(t, 1.15);
-                else getNavigation().stop();
-                if (dist <= 24 && shootCooldown <= 0 && hasLineOfSight(t)) {
+                if (!canShoot) {
+                    if (repathTicks <= 0 || getNavigation().isDone()) {
+                        repositionForShot(t, 1.15);
+                        repathTicks = 10;
+                    }
+                } else if (dist > closeRange) {
+                    if (repathTicks <= 0 || getNavigation().isDone()) {
+                        getNavigation().moveTo(t, 1.15);
+                        repathTicks = 10;
+                    }
+                } else {
+                    getNavigation().stop();
+                    repathTicks = 0;
+                }
+                if (dist <= 24 && shootCooldown <= 0 && canShoot) {
                     boolean knight = soldierClass == SoldierClass.KNIGHT;
-                    shootArrow(t, 1.7f, knight ? 1.0f : 4.0f,
+                    shootArrow(t, shotOrigin, 1.7f, knight ? 1.0f : 4.0f,
                             arrowDamage() / 2.0 + (knight ? 2.0 : 0.0)); // Power V bow
-                    shootCooldown = Math.max(25, 45 - getSoldierLevel());
+                    shootCooldown = Math.max(20, 38 - getSoldierLevel());
                 }
             } else {
                 swapWeapon(false);
-                getNavigation().moveTo(t, 1.2);
+                if (repathTicks <= 0 || getNavigation().isDone()) {
+                    getNavigation().moveTo(t, 1.2);
+                    repathTicks = 10;
+                }
                 if (dist <= 2.2 && meleeCooldown <= 0) {
                     swing(InteractionHand.MAIN_HAND);
                     doHurtTarget(t);
@@ -2188,7 +2469,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         ItemStack s = inventory.getItem(slot);
         if (s.isEmpty()) return false;
         if ((soldierClass == SoldierClass.AMMO_RUNNER || soldierClass == SoldierClass.CROSSBOWMAN)
-                && s.is(Items.ARROW)) return false;
+                && s.getItem() instanceof ArrowItem) return false;
         if (s.is(Items.GOLDEN_APPLE) || s.is(Items.ENCHANTED_GOLDEN_APPLE)) return false;
         return !isEdible(s) || s.is(Items.ROTTEN_FLESH);
     }
@@ -2322,7 +2603,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         int n = 0;
         for (int i = 6; i < INV_SIZE; i++) {
             ItemStack s = inventory.getItem(i);
-            if (s.is(Items.ARROW)) n += s.getCount();
+            if (s.getItem() instanceof ArrowItem) n += s.getCount();
         }
         return n;
     }
@@ -2338,9 +2619,37 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                 ? new int[]{0, 1, 2, 3, 4, 5, 7} : new int[]{0, 1, 2, 3, 4, 5};
     }
 
+    private boolean usesShield() {
+        return soldierClass == SoldierClass.SOLDIER || soldierClass == SoldierClass.CAVALRY
+                || soldierClass == SoldierClass.ELITE || soldierClass == SoldierClass.KNIGHT;
+    }
+
+    private boolean wearsHelmet() {
+        return soldierClass != SoldierClass.MINER && soldierClass != SoldierClass.FARMER;
+    }
+
+    private static @Nullable EquipmentSlot armorSlotFor(int invSlot) {
+        return switch (invSlot) {
+            case 1 -> EquipmentSlot.HEAD;
+            case 2 -> EquipmentSlot.CHEST;
+            case 3 -> EquipmentSlot.LEGS;
+            case 4 -> EquipmentSlot.FEET;
+            default -> null;
+        };
+    }
+
+    private static int armorDefenseOf(ItemStack s) {
+        return s.getItem() instanceof ArmorItem ai ? ai.getDefense() : 0;
+    }
+
     private boolean needsSupply() {
         if (ordinaryFoodCount() < 2) return true;
-        if (soldierClass == SoldierClass.CROSSBOWMAN && carriedArrows() < 8) return true;
+        if (soldierClass == SoldierClass.CROSSBOWMAN && carriedArrows() < 16) return true;
+        for (int slot = 1; slot <= 4; slot++) {
+            if (slot == 1 && !wearsHelmet()) continue;
+            if (inventory.getItem(slot).isEmpty()) return true;
+        }
+        if (usesShield() && inventory.getItem(5).isEmpty()) return true;
         for (int slot : equipmentSlots()) {
             ItemStack s = inventory.getItem(slot);
             if (!s.isEmpty() && s.isDamageableItem() && durabilityFraction(s) < 0.20) return true;
@@ -2350,17 +2659,35 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
 
     private boolean crateHasUseful(Container crate) {
         boolean needFood = ordinaryFoodCount() < 2;
-        boolean needArrows = soldierClass == SoldierClass.CROSSBOWMAN && carriedArrows() < 8;
+        boolean needArrows = soldierClass == SoldierClass.CROSSBOWMAN && carriedArrows() < 16;
         for (int i = 0; i < crate.getContainerSize(); i++) {
             ItemStack s = crate.getItem(i);
             if (s.isEmpty()) continue;
             if (needFood && isEdible(s) && !s.is(Items.GOLDEN_APPLE)
                     && !s.is(Items.ENCHANTED_GOLDEN_APPLE)) return true;
-            if (needArrows && s.is(Items.ARROW)) return true;
+            if (needArrows && s.getItem() instanceof ArrowItem) return true;
+            for (int slot = 1; slot <= 4; slot++) {
+                if (slot == 1 && !wearsHelmet()) continue;
+                EquipmentSlot eq = armorSlotFor(slot);
+                ItemStack worn = inventory.getItem(slot);
+                if (worn.isEmpty()) {
+                    if (s.getCount() == 1 && s.getItem() instanceof ArmorItem ai
+                            && ai.getEquipmentSlot() == eq && durabilityFraction(s) >= 0.25) return true;
+                } else if (worn.isDamageableItem() && durabilityFraction(worn) < 0.20 && s.getCount() == 1) {
+                    if (s.is(worn.getItem()) && durabilityFraction(s) > durabilityFraction(worn)) return true;
+                    if (s.getItem() instanceof ArmorItem ai && ai.getEquipmentSlot() == eq
+                            && durabilityFraction(s) >= 0.50 && ai.getDefense() >= armorDefenseOf(worn)) return true;
+                }
+            }
+            if (usesShield()) {
+                ItemStack shield = inventory.getItem(5);
+                if (shield.isEmpty() && s.getCount() == 1 && s.is(Items.SHIELD) && durabilityFraction(s) >= 0.25)
+                    return true;
+            }
             for (int slot : equipmentSlots()) {
                 ItemStack worn = inventory.getItem(slot);
                 if (!worn.isEmpty() && worn.isDamageableItem() && durabilityFraction(worn) < 0.20
-                        && s.is(worn.getItem()) && durabilityFraction(s) > durabilityFraction(worn))
+                        && s.getCount() == 1 && s.is(worn.getItem()) && durabilityFraction(s) > durabilityFraction(worn))
                     return true;
             }
         }
@@ -2393,25 +2720,83 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             int moved = mergeIntoBackpack(s, Math.min(8 - ordinaryFoodCount(), s.getCount()));
             if (moved > 0) crate.removeItem(i, moved);
         }
-        // Crossbowman: top arrows up to 32.
+        // Crossbowman: top arrows up to 64.
         if (soldierClass == SoldierClass.CROSSBOWMAN) {
-            for (int i = 0; i < crate.getContainerSize() && carriedArrows() < 32; i++) {
+            for (int i = 0; i < crate.getContainerSize() && carriedArrows() < 64; i++) {
                 ItemStack s = crate.getItem(i);
-                if (!s.is(Items.ARROW)) continue;
-                int moved = mergeIntoBackpack(s, Math.min(32 - carriedArrows(), s.getCount()));
+                if (!(s.getItem() instanceof ArrowItem)) continue;
+                int moved = mergeIntoBackpack(s, Math.min(64 - carriedArrows(), s.getCount()));
                 if (moved > 0) crate.removeItem(i, moved);
             }
         }
-        // Equipment: swap worn-out pieces for better same-type items.
+        // Empty armor slots: fill with best same-slot armor (>= 25% durability).
+        for (int slot = 1; slot <= 4; slot++) {
+            if (slot == 1 && !wearsHelmet()) continue;
+            if (!inventory.getItem(slot).isEmpty()) continue;
+            EquipmentSlot eq = armorSlotFor(slot);
+            int bestSlot = -1;
+            int bestDef = -1;
+            double bestFrac = 0.0;
+            for (int i = 0; i < crate.getContainerSize(); i++) {
+                ItemStack s = crate.getItem(i);
+                if (s.getCount() != 1 || !(s.getItem() instanceof ArmorItem ai) || ai.getEquipmentSlot() != eq) continue;
+                double frac = durabilityFraction(s);
+                if (frac < 0.25) continue;
+                int def = ai.getDefense();
+                if (def > bestDef || (def == bestDef && frac > bestFrac)) {
+                    bestDef = def;
+                    bestFrac = frac;
+                    bestSlot = i;
+                }
+            }
+            if (bestSlot >= 0) {
+                ItemStack replacement = crate.getItem(bestSlot);
+                crate.setItem(bestSlot, ItemStack.EMPTY);
+                inventory.setItem(slot, replacement);
+            }
+        }
+        // Empty shield slot: fill with shield (>= 25% durability).
+        if (usesShield() && inventory.getItem(5).isEmpty()) {
+            int bestSlot = -1;
+            double bestFrac = 0.0;
+            for (int i = 0; i < crate.getContainerSize(); i++) {
+                ItemStack s = crate.getItem(i);
+                if (s.getCount() == 1 && s.is(Items.SHIELD)) {
+                    double frac = durabilityFraction(s);
+                    if (frac >= 0.25 && frac > bestFrac) {
+                        bestFrac = frac;
+                        bestSlot = i;
+                    }
+                }
+            }
+            if (bestSlot >= 0) {
+                ItemStack replacement = crate.getItem(bestSlot);
+                crate.setItem(bestSlot, ItemStack.EMPTY);
+                inventory.setItem(5, replacement);
+            }
+        }
+        // Equipment: swap worn-out pieces (<20%) for better same-type items or same/higher defense armor (>=50%).
         for (int slot : equipmentSlots()) {
             ItemStack worn = inventory.getItem(slot);
             if (worn.isEmpty() || !worn.isDamageableItem() || durabilityFraction(worn) >= 0.20) continue;
+            EquipmentSlot eq = armorSlotFor(slot);
+            int wornDef = armorDefenseOf(worn);
+            double wornFrac = durabilityFraction(worn);
             int bestSlot = -1;
-            double bestFrac = durabilityFraction(worn);
+            int bestDef = -1;
+            double bestFrac = wornFrac;
             for (int i = 0; i < crate.getContainerSize(); i++) {
                 ItemStack s = crate.getItem(i);
-                if (s.getCount() == 1 && s.is(worn.getItem()) && durabilityFraction(s) > bestFrac) {
-                    bestFrac = durabilityFraction(s);
+                if (s.getCount() != 1) continue;
+                double frac = durabilityFraction(s);
+                boolean sameBetter = s.is(worn.getItem()) && frac > wornFrac;
+                boolean armorUpgrade = eq != null && s.getItem() instanceof ArmorItem ai
+                        && ai.getEquipmentSlot() == eq && frac >= 0.50 && ai.getDefense() >= wornDef;
+                if (!sameBetter && !armorUpgrade) continue;
+                int def = eq != null ? armorDefenseOf(s) : 0;
+                if (bestSlot < 0 || def > bestDef || (def == bestDef && frac > bestFrac)) {
+                    bestDef = def;
+                    bestFrac = frac;
                     bestSlot = i;
                 }
             }
@@ -2469,7 +2854,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                 if (dest == null) dest = Vec3.atCenterOf(getGuardPos());
             }
             if (dest == null) return;
-            if (position().distanceTo(dest) <= 2.5) {
+            if (position().distanceTo(dest) <= 2.75) {
                 navMob().getNavigation().stop();
                 if (cratePos != null
                         && level().getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity crate
@@ -2477,8 +2862,90 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                 return;
             }
             if (isPassenger()) steerMountToward(dest, 0.34);
-            else if (repath == 14) getNavigation().moveTo(dest.x, dest.y, dest.z, 1.25);
+            else if (repath == 14) {
+                if (cratePos != null) navigateToBlock(cratePos, 1.25);
+                else getNavigation().moveTo(dest.x, dest.y, dest.z, 1.25);
+            }
         }
+    }
+
+    private boolean isWalkableStandPos(BlockPos p) {
+        return level().getBlockState(p).getCollisionShape(level(), p).isEmpty()
+                && level().getBlockState(p.above()).getCollisionShape(level(), p.above()).isEmpty()
+                && !level().getBlockState(p.below()).getCollisionShape(level(), p.below()).isEmpty();
+    }
+
+    private Vec3 bestApproachPos(BlockPos target) {
+        Vec3 best = null;
+        double bestDist = Double.MAX_VALUE;
+        int[][] cardinalDirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int dy = 0; dy >= -1; dy--) {
+            for (int[] d : cardinalDirs) {
+                BlockPos p = target.offset(d[0], dy, d[1]);
+                if (isWalkableStandPos(p)) {
+                    double dist = distanceToSqr(p.getX() + 0.5, p.getY(), p.getZ() + 0.5);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        best = new Vec3(p.getX() + 0.5, p.getY(), p.getZ() + 0.5);
+                    }
+                }
+            }
+        }
+        if (best != null) return best;
+        int[][] diagDirs = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        for (int dy = 0; dy >= -1; dy--) {
+            for (int[] d : diagDirs) {
+                BlockPos p = target.offset(d[0], dy, d[1]);
+                if (isWalkableStandPos(p)) {
+                    double dist = distanceToSqr(p.getX() + 0.5, p.getY(), p.getZ() + 0.5);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        best = new Vec3(p.getX() + 0.5, p.getY(), p.getZ() + 0.5);
+                    }
+                }
+            }
+        }
+        return best != null ? best : new Vec3(target.getX() + 0.5, target.getY(), target.getZ() + 0.5);
+    }
+
+    private boolean navigateToBlock(BlockPos target, double speed) {
+        int[][] cardinalDirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int[][] diagDirs = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        List<BlockPos> cardinal = new ArrayList<>();
+        List<BlockPos> diagonal = new ArrayList<>();
+        for (int dy = 0; dy >= -1; dy--) {
+            for (int[] d : cardinalDirs) {
+                BlockPos p = target.offset(d[0], dy, d[1]);
+                if (isWalkableStandPos(p)) cardinal.add(p);
+            }
+            for (int[] d : diagDirs) {
+                BlockPos p = target.offset(d[0], dy, d[1]);
+                if (isWalkableStandPos(p)) diagonal.add(p);
+            }
+        }
+        cardinal.sort((a, b) -> Double.compare(
+                distanceToSqr(a.getX() + 0.5, a.getY(), a.getZ() + 0.5),
+                distanceToSqr(b.getX() + 0.5, b.getY(), b.getZ() + 0.5)));
+        diagonal.sort((a, b) -> Double.compare(
+                distanceToSqr(a.getX() + 0.5, a.getY(), a.getZ() + 0.5),
+                distanceToSqr(b.getX() + 0.5, b.getY(), b.getZ() + 0.5)));
+        List<BlockPos> candidates = new ArrayList<>(cardinal.size() + diagonal.size());
+        candidates.addAll(cardinal);
+        candidates.addAll(diagonal);
+        for (BlockPos p : candidates) {
+            if (blockPosition().equals(p)) {
+                getMoveControl().setWantedPosition(p.getX() + 0.5, p.getY(), p.getZ() + 0.5, speed);
+                return true;
+            }
+            Path path = getNavigation().createPath(p, 0);
+            if (path != null && path.canReach()) {
+                return getNavigation().moveTo(path, speed);
+            }
+        }
+        Vec3 approach = bestApproachPos(target);
+        Path fb = getNavigation().createPath(approach.x, approach.y, approach.z, 0);
+        if (fb != null && getNavigation().moveTo(fb, speed)) return true;
+        return getNavigation().moveTo(approach.x, approach.y, approach.z, speed);
     }
 
     /** Out of combat with loot: deposit it into the nearest supply crate. */
@@ -2489,7 +2956,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         DepositLootGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
         @Override public boolean canUse() {
             if (level().isClientSide || eatingTicks > 0 || depositCooldown > 0 || retreating) return false;
-            if (tickCount % 20 != 0) return false;
+            if ((tickCount + getId()) % 20 != 0) return false;
             if (!hasLoot() || !outOfCombat()) return false;
             cratePos = findAnyCrate(true);
             return cratePos != null;
@@ -2507,7 +2974,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         @Override public void tick() {
             if (cratePos == null) return;
             timeout--;
-            if (position().distanceTo(Vec3.atCenterOf(cratePos)) <= 2.5) {
+            if (position().distanceTo(Vec3.atCenterOf(cratePos)) <= 2.75) {
                 if (level().getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity crate)
                     depositLootInto(crate);
                 timeout = 0;
@@ -2516,26 +2983,28 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             if (isPassenger()) steerMountToward(Vec3.atCenterOf(cratePos), 0.3);
             else if (--repath <= 0) {
                 repath = 20;
-                getNavigation().moveTo(cratePos.getX() + 0.5, cratePos.getY(), cratePos.getZ() + 0.5, 1.1);
+                navigateToBlock(cratePos, 1.1);
             }
         }
     }
 
-    /** Out of combat and short on food/arrows or worn gear: resupply at a crate. */
+    /** Out of combat (or crossbowman completely out of arrows), resupply at a crate. */
     class SupplyGoal extends Goal {
         private BlockPos cratePos = null;
         private int timeout = 0;
         private int repath = 0;
         SupplyGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
         @Override public boolean canUse() {
-            if (level().isClientSide || eatingTicks > 0 || supplyCooldown > 0) return false;
-            if (tickCount % 20 != 0) return false;
-            if (!needsSupply() || !outOfCombat()) return false;
+            boolean urgentAmmo = soldierClass == SoldierClass.CROSSBOWMAN && carriedArrows() == 0;
+            if (level().isClientSide || eatingTicks > 0 || (supplyCooldown > 0 && !urgentAmmo)) return false;
+            if ((tickCount + getId()) % 20 != 0) return false;
+            if (!needsSupply() || (!outOfCombat() && !urgentAmmo)) return false;
             cratePos = findSupplyCrate();
             return cratePos != null;
         }
         @Override public boolean canContinueToUse() {
-            return cratePos != null && timeout > 0 && outOfCombat()
+            boolean urgentAmmo = soldierClass == SoldierClass.CROSSBOWMAN && carriedArrows() == 0;
+            return cratePos != null && timeout > 0 && (outOfCombat() || urgentAmmo)
                     && level().getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity;
         }
         @Override public void start() { timeout = 600; repath = 0; }
@@ -2547,7 +3016,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         @Override public void tick() {
             if (cratePos == null) return;
             timeout--;
-            if (position().distanceTo(Vec3.atCenterOf(cratePos)) <= 2.5) {
+            if (position().distanceTo(Vec3.atCenterOf(cratePos)) <= 2.75) {
                 if (level().getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity crate)
                     resupplyFrom(crate);
                 timeout = 0;
@@ -2556,7 +3025,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             if (isPassenger()) steerMountToward(Vec3.atCenterOf(cratePos), 0.3);
             else if (--repath <= 0) {
                 repath = 20;
-                getNavigation().moveTo(cratePos.getX() + 0.5, cratePos.getY(), cratePos.getZ() + 0.5, 1.1);
+                navigateToBlock(cratePos, 1.1);
             }
         }
     }
@@ -2646,7 +3115,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         @Override public boolean canUse() {
             if (level().isClientSide || eatingTicks > 0 || ammoCooldown > 0 || retreating) return false;
             if (getMode() == MODE_STAY) return false;
-            if (tickCount % 20 != 0) return false;
+            if ((tickCount + getId()) % 20 != 0) return false;
             towerPos = findLowArrowTower();
             if (towerPos == null) return false;
             cratePos = findArrowCrate();
@@ -2666,10 +3135,10 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             navMob().getNavigation().stop();
             ammoCooldown = 100;
         }
-        private void moveToward(Vec3 dest) {
+        private void moveToward(BlockPos target) {
             if (--repath <= 0) {
                 repath = 20;
-                getNavigation().moveTo(dest.x, dest.y, dest.z, 1.15);
+                navigateToBlock(target, 1.15);
             }
         }
         @Override public void tick() {
@@ -2687,7 +3156,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                     return;
                 }
                 Vec3 dest = Vec3.atCenterOf(cratePos);
-                if (position().distanceTo(dest) <= 2.5) {
+                if (position().distanceTo(dest) <= 2.75) {
                     int want = Math.min(64 - carriedArrows(), 384 - tower.getArrowCount());
                     if (want > 0) takeArrowsFromCrate(crate, want);
                     if (carriedArrows() > 0) {
@@ -2698,7 +3167,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                     } else timeout = 0; // crate ran out of arrows
                     return;
                 }
-                moveToward(dest);
+                moveToward(cratePos);
             } else {
                 Vec3 dest = Vec3.atCenterOf(towerPos);
                 double horiz = Math.sqrt(Math.pow(getX() - dest.x, 2) + Math.pow(getZ() - dest.z, 2));
@@ -2720,7 +3189,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                     repath = 0;
                     return;
                 }
-                moveToward(dest);
+                moveToward(towerPos);
             }
         }
     }
@@ -2762,6 +3231,11 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         private int repath = 0;
         BarracksRestGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
         @Override public boolean canUse() {
+            if ((soldierClass == SoldierClass.ARCHER || soldierClass == SoldierClass.CROSSBOWMAN)
+                    && getHealth() >= getMaxHealth() - 0.5f
+                    && barracksPos != null && getGuardPos().getY() >= barracksPos.getY() + 3) {
+                return false;
+            }
             return (getMode() == MODE_GUARD || getMode() == MODE_PATROL)
                     && getTarget() == null && eatingTicks <= 0 && pursuitTicks <= 0
                     && !level().isDay() && hasValidBarracks();

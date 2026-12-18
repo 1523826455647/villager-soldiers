@@ -674,6 +674,14 @@ public class VillagerSoldiers {
 
     /** Crossbow bolts pierce shields: blocking only halves the damage. */
     private void onLivingHurt(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
+        // Friendly fire off: soldier and arrow-tower arrows never hurt soldiers or villagers
+        if ((event.getEntity() instanceof VillagerSoldierEntity || event.getEntity() instanceof Villager)
+                && event.getSource().getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow
+                && (event.getSource().getEntity() instanceof VillagerSoldierEntity
+                    || arrow.getPersistentData().getBoolean("VSTowerArrow"))) {
+            event.setCanceled(true);
+            return;
+        }
         // Goddess's Blessing full set (v3.0.0): -25% damage from undead attackers
         if (event.getSource().getEntity() instanceof net.minecraft.world.entity.LivingEntity attacker
                 && attacker.getMobType() == net.minecraft.world.entity.MobType.UNDEAD

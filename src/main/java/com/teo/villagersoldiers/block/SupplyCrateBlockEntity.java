@@ -21,14 +21,31 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** 27-slot supply crate storage. Keeps a registry of loaded crate positions so soldiers can find one within 64 blocks without scanning the world. */
+/** 54-slot supply crate storage. Keeps a registry of loaded crate positions so soldiers can find one within 64 blocks without scanning the world. */
 public class SupplyCrateBlockEntity extends BlockEntity implements Container, MenuProvider {
-    public static final int SIZE = 27;
+    public static final int SIZE = 54;
+    /** Max slots automatic production may use for unstackable gear (leaves 2/3 for food/arrows/ore/loot). */
+    public static final int MAX_PRODUCED_GEAR_SLOTS = SIZE / 3;
+    /** Max copies of any one unstackable armor/weapon/tool piece per crate from auto-production. */
+    public static final int MAX_SAME_PRODUCED_GEAR = 2;
     public static final Set<GlobalPos> REGISTRY = ConcurrentHashMap.newKeySet();
     private final NonNullList<ItemStack> items = NonNullList.withSize(SIZE, ItemStack.EMPTY);
 
     public SupplyCrateBlockEntity(BlockPos pos, BlockState state) {
         super(VillagerSoldiers.SUPPLY_CRATE_BE.get(), pos, state);
+    }
+
+    public boolean canAcceptProducedItem(ItemStack stack) {
+        if (stack.isEmpty() || stack.getMaxStackSize() > 1) return true;
+        int gearSlots = 0;
+        int sameCount = 0;
+        for (int i = 0; i < SIZE; i++) {
+            ItemStack s = items.get(i);
+            if (s.isEmpty()) continue;
+            if (s.getMaxStackSize() == 1) gearSlots++;
+            if (s.is(stack.getItem())) sameCount++;
+        }
+        return gearSlots < MAX_PRODUCED_GEAR_SLOTS && sameCount < MAX_SAME_PRODUCED_GEAR;
     }
 
     @Override public void onLoad() {
@@ -72,6 +89,6 @@ public class SupplyCrateBlockEntity extends BlockEntity implements Container, Me
 
     @Override public Component getDisplayName() { return Component.translatable("block.villagersoldiers.supply_crate"); }
     @Nullable @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) {
-        return ChestMenu.threeRows(id, inv, this);
+        return ChestMenu.sixRows(id, inv, this);
     }
 }

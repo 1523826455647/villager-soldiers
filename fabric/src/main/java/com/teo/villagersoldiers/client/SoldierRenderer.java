@@ -69,14 +69,17 @@ public class SoldierRenderer extends MobRenderer<VillagerSoldierEntity, SoldierR
             super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
 
             ItemStack mainHand = entity.getMainHandItem();
+            int pose = entity.getPoseFlags();
             boolean usingMain = entity.isUsingItem() && entity.getUsedItemHand() == InteractionHand.MAIN_HAND;
             boolean usingOff = entity.isUsingItem() && entity.getUsedItemHand() == InteractionHand.OFF_HAND;
-            boolean blocking = usingOff;
-            boolean aimingBow = usingMain && mainHand.getItem() instanceof BowItem;
+            boolean blocking = usingOff || (pose & VillagerSoldierEntity.POSE_BLOCKING) != 0;
+            boolean aimingFlag = (pose & VillagerSoldierEntity.POSE_AIMING) != 0;
+            boolean aimingBow = (usingMain || aimingFlag) && mainHand.getItem() instanceof BowItem;
             boolean crossbow = mainHand.getItem() instanceof CrossbowItem
-                    && (usingMain || CrossbowItem.isCharged(mainHand));
+                    && (usingMain || aimingFlag || CrossbowItem.isCharged(mainHand));
             boolean casting = (entity.soldierClass() == SoldierClass.HEALER
-                    || entity.soldierClass() == SoldierClass.PRIEST) && attackTime > 0.0f;
+                    || entity.soldierClass() == SoldierClass.PRIEST)
+                    && (attackTime > 0.0f || (pose & VillagerSoldierEntity.POSE_CASTING) != 0);
 
             if (blocking) {
                 // Shield arm raised in front of chest, main arm pulled back ready.
