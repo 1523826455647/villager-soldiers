@@ -107,5 +107,13 @@
   "message.villagersoldiers.recruit_miner_hint": "Miner recruitment: an iron pickaxe only recruits an unemployed villager",
   "message.villagersoldiers.recruit_adult_hint": "Only adult villagers can be recruited",
   "block.villagersoldiers.portcullis": "Portcullis",
-  "message.villagersoldiers.portcullis_health": "Portcullis durability: %s / %s"
+  "message.villagersoldiers.portcullis_health": "Portcullis durability: %s / %s",
+  "block.villagersoldiers.fortress_gate": "Heavy Ironclad Fortress Gate",
+  "message.villagersoldiers.fortress_gate_health": "Fortress gate durability: %s / %s",
+  "block.villagersoldiers.gate_winch": "Gate Winch",
+  "message.villagersoldiers.gate_winch_open": "Gate winch raised: nearby fortress gates opened",
+  "message.villagersoldiers.gate_winch_close": "Gate winch lowered: nearby fortress gates closed",
+  "block.villagersoldiers.fortress_lamp": "Fortress Brazier Lamp",
+  "block.villagersoldiers.arrow_slit": "Arrow Slit Masonry",
+  "message.villagersoldiers.arrow_slit_health": "Arrow slit durability: %s / %s"
 }

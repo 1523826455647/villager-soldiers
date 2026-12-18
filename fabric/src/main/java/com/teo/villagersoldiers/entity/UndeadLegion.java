@@ -486,6 +486,10 @@ public final class UndeadLegion {
                 return true; // cheval de frise: defensive work, may be blown up
             if (state.getBlock() instanceof com.teo.villagersoldiers.block.WallBrickBlock)
                 return true; // wall brick (v2.8): chipped 200 HP per blast
+            if (state.getBlock() instanceof com.teo.villagersoldiers.block.PortcullisBlock
+                    || state.getBlock() instanceof com.teo.villagersoldiers.block.FortressGateBlock
+                    || state.getBlock() instanceof com.teo.villagersoldiers.block.ArrowSlitBlock)
+                return true; // gates and arrow slits: chipped 200 HP per blast
             return state.getBlock() instanceof DoorBlock
                     || state.getBlock() instanceof FenceBlock
                     || state.getBlock() instanceof FenceGateBlock

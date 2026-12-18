@@ -107,5 +107,13 @@
   "message.villagersoldiers.recruit_miner_hint": "矿工招募：铁镐只能招募无业村民",
   "message.villagersoldiers.recruit_adult_hint": "只能招募成年村民",
   "block.villagersoldiers.portcullis": "吊闸城门",
-  "message.villagersoldiers.portcullis_health": "吊闸城门耐久：%s / %s"
+  "message.villagersoldiers.portcullis_health": "吊闸城门耐久：%s / %s",
+  "block.villagersoldiers.fortress_gate": "重型包铁城门",
+  "message.villagersoldiers.fortress_gate_health": "重型包铁城门耐久：%s / %s",
+  "block.villagersoldiers.gate_winch": "城门绞盘",
+  "message.villagersoldiers.gate_winch_open": "城门绞盘已拉升，附近城门已开启",
+  "message.villagersoldiers.gate_winch_close": "城门绞盘已放下，附近城门已关闭",
+  "block.villagersoldiers.fortress_lamp": "要塞铁艺火盆灯",
+  "block.villagersoldiers.arrow_slit": "城防射孔砖",
+  "message.villagersoldiers.arrow_slit_health": "城防射孔砖耐久：%s / %s"
 }

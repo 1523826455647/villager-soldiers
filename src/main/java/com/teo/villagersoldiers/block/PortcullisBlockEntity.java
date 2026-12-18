@@ -14,11 +14,12 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Portcullis (v3.2.2) durability holder: 450 HP per segment. */
+/** Portcullis (v3.3) durability + redstone edge tracker: 450 HP per segment. */
 public class PortcullisBlockEntity extends BlockEntity {
     public static final Set<GlobalPos> REGISTRY = ConcurrentHashMap.newKeySet();
     public static final int MAX_HEALTH = 450;
     private int health = -1;
+    private boolean lastPowered = false;
 
     public PortcullisBlockEntity(BlockPos pos, BlockState state) {
         super(VillagerSoldiers.PORTCULLIS_BE.get(), pos, state);
@@ -26,6 +27,8 @@ public class PortcullisBlockEntity extends BlockEntity {
 
     public int maxHealth() { return MAX_HEALTH; }
     public int health() { if (health < 0) health = MAX_HEALTH; return health; }
+    public boolean lastPowered() { return lastPowered; }
+    public void setLastPowered(boolean powered) { this.lastPowered = powered; setChanged(); }
 
     public boolean damage(ServerLevel level, float amount, Entity breaker) {
         health = health() - Math.max(1, Math.round(amount));
@@ -77,11 +80,13 @@ public class PortcullisBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
         tag.putInt("Health", health());
+        tag.putBoolean("LastPowered", lastPowered);
     }
 
     @Override
     public void load(CompoundTag tag) {
         super.load(tag);
         if (tag.contains("Health")) health = tag.getInt("Health");
+        lastPowered = tag.getBoolean("LastPowered");
     }
 }

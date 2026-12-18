@@ -1,1 +1,94 @@
-{"variants": {"facing=north,open=false": {"model": "villagersoldiers:block/portcullis"}, "facing=north,open=true": {"model": "villagersoldiers:block/portcullis_open"}, "facing=east,open=false": {"model": "villagersoldiers:block/portcullis", "y": 90}, "facing=east,open=true": {"model": "villagersoldiers:block/portcullis_open", "y": 90}, "facing=south,open=false": {"model": "villagersoldiers:block/portcullis", "y": 180}, "facing=south,open=true": {"model": "villagersoldiers:block/portcullis_open", "y": 180}, "facing=west,open=false": {"model": "villagersoldiers:block/portcullis", "y": 270}, "facing=west,open=true": {"model": "villagersoldiers:block/portcullis_open", "y": 270}}}
+{
+  "variants": {
+    "facing=north,open=false,part=top": {
+      "model": "villagersoldiers:block/portcullis"
+    },
+    "facing=north,open=true,part=top": {
+      "model": "villagersoldiers:block/portcullis_open"
+    },
+    "facing=north,open=false,part=middle": {
+      "model": "villagersoldiers:block/portcullis"
+    },
+    "facing=north,open=true,part=middle": {
+      "model": "villagersoldiers:block/portcullis_open_clear"
+    },
+    "facing=north,open=false,part=bottom": {
+      "model": "villagersoldiers:block/portcullis_bottom"
+    },
+    "facing=north,open=true,part=bottom": {
+      "model": "villagersoldiers:block/portcullis_open_clear"
+    },
+    "facing=east,open=false,part=top": {
+      "model": "villagersoldiers:block/portcullis",
+      "y": 90
+    },
+    "facing=east,open=true,part=top": {
+      "model": "villagersoldiers:block/portcullis_open",
+      "y": 90
+    },
+    "facing=east,open=false,part=middle": {
+      "model": "villagersoldiers:block/portcullis",
+      "y": 90
+    },
+    "facing=east,open=true,part=middle": {
+      "model": "villagersoldiers:block/portcullis_open_clear",
+      "y": 90
+    },
+    "facing=east,open=false,part=bottom": {
+      "model": "villagersoldiers:block/portcullis_bottom",
+      "y": 90
+    },
+    "facing=east,open=true,part=bottom": {
+      "model": "villagersoldiers:block/portcullis_open_clear",
+      "y": 90
+    },
+    "facing=south,open=false,part=top": {
+      "model": "villagersoldiers:block/portcullis",
+      "y": 180
+    },
+    "facing=south,open=true,part=top": {
+      "model": "villagersoldiers:block/portcullis_open",
+      "y": 180
+    },
+    "facing=south,open=false,part=middle": {
+      "model": "villagersoldiers:block/portcullis",
+      "y": 180
+    },
+    "facing=south,open=true,part=middle": {
+      "model": "villagersoldiers:block/portcullis_open_clear",
+      "y": 180
+    },
+    "facing=south,open=false,part=bottom": {
+      "model": "villagersoldiers:block/portcullis_bottom",
+      "y": 180
+    },
+    "facing=south,open=true,part=bottom": {
+      "model": "villagersoldiers:block/portcullis_open_clear",
+      "y": 180
+    },
+    "facing=west,open=false,part=top": {
+      "model": "villagersoldiers:block/portcullis",
+      "y": 270
+    },
+    "facing=west,open=true,part=top": {
+      "model": "villagersoldiers:block/portcullis_open",
+      "y": 270
+    },
+    "facing=west,open=false,part=middle": {
+      "model": "villagersoldiers:block/portcullis",
+      "y": 270
+    },
+    "facing=west,open=true,part=middle": {
+      "model": "villagersoldiers:block/portcullis_open_clear",
+      "y": 270
+    },
+    "facing=west,open=false,part=bottom": {
+      "model": "villagersoldiers:block/portcullis_bottom",
+      "y": 270
+    },
+    "facing=west,open=true,part=bottom": {
+      "model": "villagersoldiers:block/portcullis_open_clear",
+      "y": 270
+    }
+  }
+}

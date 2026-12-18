@@ -3,9 +3,11 @@ package com.teo.villagersoldiers.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.teo.villagersoldiers.Reg;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry;
 import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.CreeperRenderer;
 import net.minecraft.client.renderer.entity.IronGolemRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -74,6 +76,13 @@ public class ClientInit implements ClientModInitializer {
         // Menu screens.
         MenuScreens.register(Reg.SOLDIER_MENU, SoldierScreen::new);
         MenuScreens.register(Reg.ARROW_TOWER_MENU, ArrowTowerScreen::new);
+
+        // Cutout render layers for transparent/non-full custom blocks (Fabric requires explicit registration).
+        BlockRenderLayerMap.INSTANCE.putBlock(Reg.PORTCULLIS, RenderType.cutout());
+        BlockRenderLayerMap.INSTANCE.putBlock(Reg.FORTRESS_LAMP, RenderType.cutout());
+        BlockRenderLayerMap.INSTANCE.putBlock(Reg.CHEVAL, RenderType.cutout());
+        BlockRenderLayerMap.INSTANCE.putBlock(Reg.IRON_CHEVAL, RenderType.cutout());
+        BlockRenderLayerMap.INSTANCE.putBlock(Reg.DIAMOND_CHEVAL, RenderType.cutout());
     }
 
     private static ResourceLocation tex(String name) {

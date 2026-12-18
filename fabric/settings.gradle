@@ -2,6 +2,8 @@ pluginManagement {
     repositories {
         maven { url = uri("$rootDir/localrepo") }
         maven { url 'https://maven.fabricmc.net/' }
+        mavenCentral()
+        gradlePluginPortal()
     }
 }
 rootProject.name = 'villager-soldiers-fabric'

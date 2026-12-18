@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "hanging=false": {
+      "model": "villagersoldiers:block/fortress_lamp"
+    },
+    "hanging=true": {
+      "model": "villagersoldiers:block/fortress_lamp_hanging"
+    }
+  }
+}
