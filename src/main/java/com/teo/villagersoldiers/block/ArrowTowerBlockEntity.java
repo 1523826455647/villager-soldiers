@@ -24,11 +24,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -36,19 +39,22 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Arrow tower (v2.3): a fixed defensive turret. Holds up to 6 stacks of
- * arrows (384), scans a full 40-block sphere in every direction (ground
- * and air -- phantoms, ghasts and other flying hostiles included) and
- * looses one arrow every 2 seconds at the nearest hostile monster with
- * 3D lead prediction. It never targets villagers, villager soldiers or
- * players, and it never fires fire arrows: plain arrows only, so houses
- * cannot catch fire. Ammo runners refill it from the supply crate.
+ * Arrow tower (v2.3, upgraded v3.3.1): a fixed defensive turret. Holds up
+ * to 6 stacks of arrows (384), scans a full 40-block sphere in every
+ * direction (ground and air -- phantoms, ghasts and other flying hostiles
+ * included) and looses one arrow every 1 second (20 ticks) at the nearest
+ * hostile monster with 3D lead prediction. Ignores its own turret/gatehouse
+ * masonry envelope and permeable fortifications (arrow slits, gates,
+ * portcullises, chevals, lamps) so enemies directly beneath gates or on
+ * parapets are reliably hit while distant terrain/buildings still block
+ * shots. Never targets villagers, villager soldiers or players, and never
+ * fires fire arrows. Ammo runners refill it from the supply crate.
  */
 public class ArrowTowerBlockEntity extends BlockEntity implements Container, MenuProvider {
     public static final int SIZE = 6;               // 6 stacks = 384 arrows max
     public static final int MAX_ARROWS = SIZE * 64;
     public static final double RANGE = 40.0;        // full sphere, incl. air
-    public static final int FIRE_INTERVAL = 40;     // 2 seconds per arrow
+    public static final int FIRE_INTERVAL = 20;     // 1 second per arrow
     /** Runners start refilling below this and keep topping up to full. */
     public static final int REFILL_TRIGGER = 128;
     public static final Set<GlobalPos> REGISTRY = ConcurrentHashMap.newKeySet();
@@ -129,58 +135,159 @@ public class ArrowTowerBlockEntity extends BlockEntity implements Container, Men
         foes.sort((a, b) -> Double.compare(a.position().distanceToSqr(origin),
                 b.position().distanceToSqr(origin)));
         Mob target = null;
+        Vec3 fireOrigin = null;
         for (Mob foe : foes) {
-            if (tower.hasLineOfSight(level, origin, foe.getEyePosition())) { target = foe; break; }
+            Vec3 candidate = tower.findFiringOrigin(level, origin, foe);
+            if (candidate != null) { target = foe; fireOrigin = candidate; break; }
         }
-        if (target == null) { tower.cooldown = 10; return; }
-        tower.shoot(level, origin, target);
+        if (target == null) { tower.cooldown = 5; return; }
+        tower.shoot(level, fireOrigin, target);
         tower.cooldown = FIRE_INTERVAL;
     }
 
-    private boolean hasLineOfSight(Level level, Vec3 from, Vec3 to) {
-        HitResult hit = level.clip(new ClipContext(from, to,
-                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, null));
-        // ignore only the tower block itself; a real block above the
-        // muzzle legitimately blocks the shot (and saves the arrow)
-        if (hit instanceof net.minecraft.world.phys.BlockHitResult blockHit
-                && blockHit.getBlockPos().equals(worldPosition)) return true;
-        return hit.getType() == HitResult.Type.MISS
-                || hit.getLocation().distanceToSqr(to) < 1.0;
+    private boolean isOwnOrPermeableBlock(Level level, BlockPos bp, Mob target) {
+        if (bp.equals(worldPosition)) return true;
+        Block b = level.getBlockState(bp).getBlock();
+        if (b instanceof ArrowSlitBlock || b instanceof PortcullisBlock
+                || b instanceof FortressGateBlock || b instanceof ChevalDeFriseBlock
+                || b instanceof FortressLampBlock) {
+            return true;
+        }
+        return Math.abs(bp.getX() - worldPosition.getX()) <= 3
+                && Math.abs(bp.getZ() - worldPosition.getZ()) <= 3
+                && bp.getY() >= worldPosition.getY() - 10
+                && bp.getY() <= worldPosition.getY() + 3
+                && bp.getY() > target.blockPosition().getY();
     }
 
-    private void shoot(Level level, Vec3 origin, Mob target) {
+    private static boolean isPointInsideSolid(Level level, Vec3 p) {
+        BlockPos bp = BlockPos.containing(p);
+        VoxelShape shape = level.getBlockState(bp).getCollisionShape(level, bp);
+        if (shape.isEmpty()) return false;
+        for (AABB box : shape.toAabbs()) {
+            if (box.move(bp).contains(p)) return true;
+        }
+        return false;
+    }
+
+    @Nullable
+    private Vec3 findFiringOrigin(Level level, Vec3 baseOrigin, Mob target) {
+        Vec3 aim = target.position().add(0, target.getBbHeight() * 0.6, 0);
+        Vec3 delta = aim.subtract(baseOrigin);
+        double totalDist = delta.length();
+        if (totalDist < 0.05) return baseOrigin;
+        Vec3 dir = delta.scale(1.0 / totalDist);
+        double maxAdvanceSq = Math.max(0.0, totalDist - 0.3) * Math.max(0.0, totalDist - 0.3);
+        Vec3 cur = baseOrigin;
+        for (int iter = 0; iter < 20; iter++) {
+            HitResult hit = level.clip(new ClipContext(cur, aim,
+                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, null));
+            if (hit.getType() == HitResult.Type.MISS
+                    || hit.getLocation().distanceToSqr(aim) < 1.0) {
+                while (isPointInsideSolid(level, cur)) {
+                    BlockPos cbp = BlockPos.containing(cur);
+                    if (!isOwnOrPermeableBlock(level, cbp, target)) return null;
+                    cur = cur.add(dir.scale(0.2));
+                    if (cur.distanceToSqr(baseOrigin) >= maxAdvanceSq) return null;
+                }
+                return cur;
+            }
+            if (hit instanceof BlockHitResult bhr) {
+                if (!isOwnOrPermeableBlock(level, bhr.getBlockPos(), target)) return null;
+                cur = bhr.getLocation().add(dir.scale(0.15));
+                if (cur.distanceToSqr(baseOrigin) >= maxAdvanceSq) return null;
+                while (isPointInsideSolid(level, cur)) {
+                    BlockPos cbp = BlockPos.containing(cur);
+                    if (!isOwnOrPermeableBlock(level, cbp, target)) return null;
+                    cur = cur.add(dir.scale(0.2));
+                    if (cur.distanceToSqr(baseOrigin) >= maxAdvanceSq) return null;
+                }
+            } else {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private void shoot(Level level, Vec3 fireOrigin, Mob target) {
         ItemStack ammo = consumeArrow();
         if (ammo.isEmpty()) return;
-        AbstractArrow arrow;
-        if (ammo.is(Items.SPECTRAL_ARROW)) {
-            arrow = new SpectralArrow(level, origin.x, origin.y, origin.z);
-        } else {
-            Arrow plain = new Arrow(level, origin.x, origin.y, origin.z);
-            if (ammo.getItem() instanceof net.minecraft.world.item.TippedArrowItem)
-                plain.setEffectsFromItem(ammo);
-            arrow = plain;
-        }
         // 3D lead prediction: aim where the target will be when the arrow
         // arrives (flight time at ~3 blocks/tick, drag-aware), plus gravity
         // drop compensation. Works for ground and flying targets alike.
         double speed = 3.0;
         Vec3 targetPos = target.position().add(0, target.getBbHeight() * 0.6, 0);
-        double dist = origin.distanceTo(targetPos);
+        double dist = fireOrigin.distanceTo(targetPos);
         double flightTicks = dist / (speed * 0.92);
         Vec3 predicted = targetPos.add(target.getDeltaMovement().scale(flightTicks * 0.9));
-        double dx = predicted.x - origin.x;
-        double dy = predicted.y - origin.y;
-        double dz = predicted.z - origin.z;
+        double dx = predicted.x - fireOrigin.x;
+        double dy = predicted.y - fireOrigin.y;
+        double dz = predicted.z - fireOrigin.z;
         double horiz = Math.sqrt(dx * dx + dz * dz);
-        // Numeric trajectory solve: simulate arrow gravity (0.05/tick^2)
-        // and drag (0.99) and iterate the aim height until the simulated
-        // arrow crosses the target's horizontal distance at target height.
-        // Works at ground range and steep anti-air angles alike, where a
-        // closed-form drop factor over/under-shoots.
-        double aimDy = dy + 0.0125 * flightTicks * flightTicks;
-        for (int i = 0; i < 4; i++) {
-            double yAt = simulateArrowY(horiz, aimDy, speed);
-            aimDy += (dy - yAt) / 0.8;
+        double aimDy;
+        if (horiz < 0.5) {
+            aimDy = dy;
+        } else {
+            // Numeric trajectory solve: simulate arrow gravity (0.05/tick^2)
+            // and drag (0.99) and iterate the aim height until the simulated
+            // arrow crosses the target's horizontal distance at target height.
+            // Works at ground range and steep anti-air angles alike, where a
+            // closed-form drop factor over/under-shoots.
+            aimDy = dy + 0.0125 * flightTicks * flightTicks;
+            for (int i = 0; i < 4; i++) {
+                double yAt = simulateArrowY(horiz, aimDy, speed);
+                aimDy += (dy - yAt) / 0.8;
+            }
+        }
+        // Guard early gravity-arc / lead-prediction clipping against own eaves/corbels
+        Vec3 launchVec = new Vec3(dx, aimDy, dz);
+        double launchLen = launchVec.length();
+        if (launchLen > 0.01) {
+            Vec3 v0 = launchVec.scale(speed / launchLen);
+            Vec3 v1 = new Vec3(v0.x * 0.99, (v0.y - 0.05) * 0.99, v0.z * 0.99);
+            for (int step = 0; step < 6; step++) {
+                Vec3 p1 = fireOrigin.add(v0);
+                Vec3 p2 = p1.add(v1);
+                HitResult h1 = level.clip(new ClipContext(fireOrigin, p1,
+                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, null));
+                HitResult h2 = (h1.getType() == HitResult.Type.MISS)
+                        ? level.clip(new ClipContext(p1, p2,
+                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, null))
+                        : h1;
+                if (h2 instanceof BlockHitResult bhr && h2.getType() != HitResult.Type.MISS
+                        && isOwnOrPermeableBlock(level, bhr.getBlockPos(), target)) {
+                    Vec3 nextOrigin = bhr.getLocation().add(v0.normalize().scale(0.25));
+                    if (nextOrigin.distanceToSqr(targetPos) < fireOrigin.distanceToSqr(targetPos)
+                            && !isPointInsideSolid(level, nextOrigin)) {
+                        fireOrigin = nextOrigin;
+                        continue;
+                    }
+                }
+                break;
+            }
+        }
+        AbstractArrow arrow;
+        if (ammo.is(Items.SPECTRAL_ARROW)) {
+            arrow = new SpectralArrow(level, fireOrigin.x, fireOrigin.y, fireOrigin.z);
+        } else {
+            Arrow plain = new Arrow(level, fireOrigin.x, fireOrigin.y, fireOrigin.z);
+            if (ammo.getItem() instanceof net.minecraft.world.item.TippedArrowItem)
+                plain.setEffectsFromItem(ammo);
+            arrow = plain;
+        }
+        dx = predicted.x - fireOrigin.x;
+        dy = predicted.y - fireOrigin.y;
+        dz = predicted.z - fireOrigin.z;
+        horiz = Math.sqrt(dx * dx + dz * dz);
+        if (horiz >= 0.5) {
+            flightTicks = fireOrigin.distanceTo(targetPos) / (speed * 0.92);
+            aimDy = dy + 0.0125 * flightTicks * flightTicks;
+            for (int i = 0; i < 4; i++) {
+                double yAt = simulateArrowY(horiz, aimDy, speed);
+                aimDy += (dy - yAt) / 0.8;
+            }
+        } else {
+            aimDy = dy;
         }
         arrow.shoot(dx, aimDy, dz, (float) speed, 0.5f);
         // fixed 6 damage on hit regardless of range (enforced in

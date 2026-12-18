@@ -75,16 +75,16 @@ import java.util.Set;
  * Fortress Villages 2.0 (v3.3.0): complete architectural redesign of randomly
  * generated fortified settlements in three tiers:
  * - SMALL Outpost  (57x57): 3-thick timber-stone walls, 3-wide walkways, 2 gatehouses,
- *   6 covered shooting positions (6 arrow towers), 6 street-facing cottages, 2 farms, barracks.
+ *   6 covered shooting positions (6 arrow towers), 6 street-facing cottages, 2 farms, barracks, 4 supply crates.
  * - MEDIUM Bastion (81x81): 4-thick reinforced stone walls, 4-wide walkways, moat + bridges,
  *   2 grand gatehouses with dual-tower covered galleries, 12 covered shooting positions
  *   (14 arrow towers), 10 multi-style houses, 3 farms + granary, barracks + training yard,
- *   blacksmith, church, market square, 2 covered supply depots.
+ *   blacksmith, church, market square, 7 supply crates (2 covered depots + barracks/forge/outpost).
  * - LARGE Citadel (105x105): 5-thick imperial walls with arcaded walkways & machicolations,
  *   moat + bridges + iron/diamond chevals, 4 double-gate barbican gatehouses (portcullis +
  *   inner ironclad fortress gate + gate winches), 16 covered shooting bastions (20 arrow towers),
  *   16 multi-style houses, 5 farms + windmill granary, 2 barracks + training yard + cavalry stables,
- *   blacksmith, cathedral, market square, town hall, 3 covered supply depots.
+ *   blacksmith, cathedral, market square, town hall, 11 supply crates (3 covered depots + military/civic buildings).
  *
  * Key guarantees:
  * - 360-degree seamless wall walkway connectivity through all bastions, corner towers & gatehouses
@@ -97,9 +97,9 @@ public final class FortressVillage {
     private FortressVillage() {}
 
     public enum Size {
-        SMALL(57, 18, 6, 2, 1, 0, 0, 0, 6, 1),
-        MEDIUM(81, 30, 10, 3, 1, 1, 1, 1, 14, 2),
-        LARGE(105, 48, 16, 5, 2, 1, 1, 1, 20, 3);
+        SMALL(57, 18, 6, 2, 1, 0, 0, 0, 6, 4),
+        MEDIUM(81, 30, 10, 3, 1, 1, 1, 1, 14, 7),
+        LARGE(105, 48, 16, 5, 2, 1, 1, 1, 20, 11);
         final int span, villagers, houses, farms, barracks, smithy, church, market, towers, supply;
         Size(int span, int villagers, int houses, int farms, int barracks, int smithy,
              int church, int market, int towers, int supply) {
@@ -1012,10 +1012,11 @@ public final class FortressVillage {
             }
             set(px, y + 5, pz, slabBottom(Blocks.DARK_OAK_SLAB));
             set(px, y + 3, pz, lampHanging());
-            // Real SupplyCrateBlock in the center, flanked by barrels
+            // Dual SupplyCrateBlocks in center + east bay, flanked by hay
             set(px, y + 1, pz, supplyCrate());
             job.supplies.add(new BlockPos(cx + px, y + 1, cz + pz));
-            set(px + 1, y + 1, pz, Blocks.BARREL);
+            set(px + 1, y + 1, pz, supplyCrate());
+            job.supplies.add(new BlockPos(cx + px + 1, y + 1, cz + pz));
             set(px - 1, y + 1, pz, Blocks.HAY_BLOCK);
         }
 
@@ -1483,13 +1484,13 @@ public final class FortressVillage {
 
             // 7. REAL ARROW TOWERS + DEDICATED ARCHER FIRING POSTS ON THE GATEHOUSE GALLERY!
             if (small) {
-                placeArrowTowerOnPedestal(side, 0, y + galleryH, outFront - 1);
-                addFiringPost(side, -2, y + galleryH + 1, midOut);
-                addFiringPost(side, 2, y + galleryH + 1, midOut);
+                placeArrowTowerOnPedestal(side, 0, y + galleryH, outFront);
+                addFiringPost(side, -1, y + galleryH + 1, outFront - 1);
+                addFiringPost(side, 1, y + galleryH + 1, outFront - 1);
             } else {
                 // Twin real Arrow Towers flanking the gatehouse gallery + 3 archer/crossbowman bays!
-                placeArrowTowerOnPedestal(side, -3, y + galleryH, outFront - 1);
-                placeArrowTowerOnPedestal(side, 3, y + galleryH, outFront - 1);
+                placeArrowTowerOnPedestal(side, -3, y + galleryH, outFront);
+                placeArrowTowerOnPedestal(side, 3, y + galleryH, outFront);
                 addFiringPost(side, -1, y + galleryH + 1, outFront - 1);
                 addFiringPost(side, 1, y + galleryH + 1, outFront - 1);
                 addFiringPost(side, 0, y + galleryH + 1, midOut);
@@ -1669,12 +1670,12 @@ public final class FortressVillage {
             set(tx + outSignX * (rad + 1), y + floorH - 1, tz, banner(outX));
             set(tx, y + floorH - 1, tz + outSignZ * (rad + 1), banner(outZ));
 
-            // 7. Real ArrowTowerBlock on outward diagonal + archer post beside it (walkway stays clear!)
-            int atx = tx + outSignX, atz = tz + outSignZ;
+            // 7. Real ArrowTowerBlock on outer parapet center + archer post by outer embrasure (walkway stays clear!)
+            int atx = tx + outSignX * 3, atz = tz;
             set(atx, y + floorH + 1, atz, Blocks.CHISELED_STONE_BRICKS);
             set(atx, y + floorH + 2, atz, arrowTower());
             job.towers.add(new BlockPos(cx + atx, y + floorH + 2, cz + atz));
-            job.firingPosts.add(new BlockPos(cx + tx, y + floorH + 1, cz + tz));
+            job.firingPosts.add(new BlockPos(cx + tx + outSignX * 2, y + floorH + 1, cz + tz + outSignZ * 2));
         }
 
         /**
@@ -1758,10 +1759,10 @@ public final class FortressVillage {
             setSide(side, centerAlong + 1, y + floorH + 3, midO, lampHanging());
             setSide(side, centerAlong, y + floorH - 1, oFront + 1, banner(out));
 
-            // 5. Real ArrowTowerBlock at protruding front center + archer post behind it!
-            placeArrowTowerOnPedestal(side, centerAlong, y + floorH, oFront - 1);
-            addFiringPost(side, centerAlong - 2, y + floorH + 1, r);
-            if (job.size != Size.SMALL) addFiringPost(side, centerAlong + 2, y + floorH + 1, r);
+            // 5. Real ArrowTowerBlock at protruding front parapet + archer post behind front embrasure!
+            placeArrowTowerOnPedestal(side, centerAlong, y + floorH, oFront);
+            addFiringPost(side, centerAlong - 2, y + floorH + 1, oFront - 1);
+            if (job.size != Size.SMALL) addFiringPost(side, centerAlong + 2, y + floorH + 1, oFront - 1);
         }
 
         // ====================================================== WALL STAIRS
@@ -2008,7 +2009,8 @@ public final class FortressVillage {
             o.set(-3, y + 1, 2, barracksBlock());
             job.barracks.add(o.worldPos(-3, y + 1, 2));
             o.set(3, y + 1, 2, Blocks.ANVIL);
-            o.set(2, y + 1, 2, Blocks.BARREL);
+            o.set(2, y + 1, 2, supplyCrate());
+            job.supplies.add(o.worldPos(2, y + 1, 2));
             o.set(-2, y + 1, 2, Blocks.GRINDSTONE);
             o.set(-2, y + 4, 0, lampHanging());
             o.set(2, y + 4, 0, lampHanging());
@@ -2057,7 +2059,8 @@ public final class FortressVillage {
                 set(px - rad + 2, y + 3, pz + dz, Blocks.CARVED_PUMPKIN);
             }
             set(px, y + 1, pz, Blocks.ANVIL);
-            set(px, y + 1, pz - 1, Blocks.BARREL);
+            set(px, y + 1, pz - 1, supplyCrate());
+            job.supplies.add(new BlockPos(cx + px, y + 1, cz + pz - 1));
             set(px, y + 1, pz + 1, Blocks.GRINDSTONE);
         }
 
@@ -2111,7 +2114,8 @@ public final class FortressVillage {
             o.set(2, y + 1, 0, Blocks.ANVIL);
             o.set(2, y + 1, 2, Blocks.GRINDSTONE);
             o.set(-1, y + 1, 1, Blocks.CAULDRON);
-            o.set(-2, y + 1, 2, Blocks.BARREL);
+            o.set(-2, y + 1, 2, supplyCrate());
+            job.supplies.add(o.worldPos(-2, y + 1, 2));
             o.set(0, y + 1, 2, Blocks.CHEST);
             o.set(0, y + 3, 0, lampHanging());
             o.set(-w, y + 3, d + 1, banner(Direction.SOUTH));
@@ -2304,7 +2308,8 @@ public final class FortressVillage {
                     Blocks.WHITE_TERRACOTTA, Blocks.DARK_OAK_SLAB);
             o.set(0, y + 1, -2, Blocks.LECTERN);
             o.set(-2, y + 1, -2, Blocks.CARTOGRAPHY_TABLE);
-            o.set(2, y + 1, -2, Blocks.CHEST);
+            o.set(2, y + 1, -2, supplyCrate());
+            job.supplies.add(o.worldPos(2, y + 1, -2));
             o.set(0, y + 4, 0, lampHanging());
             o.set(-2, y + 4, d + 1, banner(Direction.SOUTH));
             o.set(2, y + 4, d + 1, banner(Direction.SOUTH));
@@ -2323,7 +2328,8 @@ public final class FortressVillage {
                     Blocks.STONE_BRICKS, Blocks.DARK_OAK_SLAB);
             o.set(-1, y + 1, -1, Blocks.ANVIL);
             o.set(1, y + 1, -1, Blocks.GRINDSTONE);
-            o.set(0, y + 1, -1, Blocks.BARREL);
+            o.set(0, y + 1, -1, supplyCrate());
+            job.supplies.add(o.worldPos(0, y + 1, -1));
             o.set(0, y + 3, 0, lampHanging());
         }
 

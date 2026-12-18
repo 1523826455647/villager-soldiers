@@ -242,19 +242,28 @@ public class VillageLifeHandler {
         crate.setChanged();
     }
 
+    private static boolean allAcceptedGear(SupplyCrateBlockEntity crate, List<ItemStack> goods) {
+        for (ItemStack s : goods) {
+            if (!crate.canAcceptProducedItem(s)) return false;
+        }
+        return true;
+    }
+
+    private record CrateDist(BlockPos pos, SupplyCrateBlockEntity crate, double distSqr) {}
+
     private static void tickProduction(MinecraftServer server) {
         for (GlobalPos gp : SupplyCrateBlockEntity.REGISTRY) {
             ServerLevel level = server.getLevel(gp.dimension());
             if (level == null) continue;
             BlockPos cratePos = gp.pos();
-            if (!(level.getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity crate)) continue;
+            if (!(level.getBlockEntity(cratePos) instanceof SupplyCrateBlockEntity)) continue;
             Vec3 center = Vec3.atCenterOf(cratePos);
             List<Villager> villagers = level.getEntitiesOfClass(Villager.class,
                     new AABB(cratePos).inflate(32),
                     v -> v.isAlive() && !v.isBaby()
                             && productionInterval(v.getVillagerData().getProfession()) > 0);
             for (Villager v : villagers) {
-                // only the nearest crate gets this villager's output
+                // only the nearest crate triggers this villager's cycle
                 boolean nearest = true;
                 for (GlobalPos other : SupplyCrateBlockEntity.REGISTRY) {
                     if (other.equals(gp) || !other.dimension().equals(gp.dimension())) continue;
@@ -276,18 +285,43 @@ public class VillageLifeHandler {
                     data.putLong("VSNextProd", now + 400);
                     continue;
                 }
+                List<CrateDist> candidates = new ArrayList<>();
+                for (GlobalPos cg : SupplyCrateBlockEntity.REGISTRY) {
+                    if (!cg.dimension().equals(gp.dimension())) continue;
+                    BlockPos cp = cg.pos();
+                    double d = v.distanceToSqr(Vec3.atCenterOf(cp));
+                    if (d <= 32.0 * 32.0 && level.hasChunkAt(cp)
+                            && level.getBlockEntity(cp) instanceof SupplyCrateBlockEntity c) {
+                        candidates.add(new CrateDist(cp, c, d));
+                    }
+                }
+                if (candidates.isEmpty()) continue;
+                candidates.sort(java.util.Comparator.comparingDouble(CrateDist::distSqr));
                 int cycle = data.getInt("VSProdCycle");
                 List<ItemStack> goods = produce(prof, v.getVillagerData().getLevel(), cycle);
-                if (!canFit(crate, goods)) { // crate full: pause, retry later
+                CrateDist chosen = null;
+                boolean anyGearAccepted = false;
+                for (CrateDist cd : candidates) {
+                    boolean gearOk = allAcceptedGear(cd.crate, goods);
+                    if (gearOk) anyGearAccepted = true;
+                    if (gearOk && canFit(cd.crate, goods)) {
+                        chosen = cd;
+                        break;
+                    }
+                }
+                if (chosen == null) {
+                    if (!anyGearAccepted) {
+                        data.putInt("VSProdCycle", cycle + 1);
+                    }
                     data.putLong("VSNextProd", now + 600);
                     continue;
                 }
-                insert(crate, goods);
+                insert(chosen.crate, goods);
                 data.putInt("VSProdCycle", cycle + 1);
                 data.putLong("VSNextProd", now + interval);
                 level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
                         v.getX(), v.getY() + 1.8, v.getZ(), 6, 0.3, 0.3, 0.3, 0.02);
-                level.playSound(null, cratePos, SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.5f, 1.2f);
+                level.playSound(null, chosen.pos, SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.5f, 1.2f);
             }
         }
     }
