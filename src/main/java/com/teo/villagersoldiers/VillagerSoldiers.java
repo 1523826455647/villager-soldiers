@@ -199,7 +199,7 @@ public class VillagerSoldiers {
                             com.teo.villagersoldiers.block.WallBrickBlockEntity::new,
                             WALL_BRICK.get()).build(null));
 
-    // Portcullis (v3.2.2): fortress gate, 450 durability per segment
+    // Portcullis (v3.2.2, upgraded v3.3): fortress gate, 450 durability per segment
     public static final RegistryObject<Block> PORTCULLIS = BLOCKS.register("portcullis",
             () -> new com.teo.villagersoldiers.block.PortcullisBlock(
                     BlockBehaviour.Properties.of().mapColor(MapColor.METAL)
@@ -212,6 +212,50 @@ public class VillagerSoldiers {
                     () -> BlockEntityType.Builder.of(
                             com.teo.villagersoldiers.block.PortcullisBlockEntity::new,
                             PORTCULLIS.get()).build(null));
+
+    // Heavy Ironclad Fortress Gate (v3.3): 350 durability per segment
+    public static final RegistryObject<Block> FORTRESS_GATE = BLOCKS.register("fortress_gate",
+            () -> new com.teo.villagersoldiers.block.FortressGateBlock(
+                    BlockBehaviour.Properties.of().mapColor(MapColor.WOOD)
+                            .strength(4.5f, 1200.0f).sound(SoundType.WOOD).noOcclusion()));
+    public static final RegistryObject<Item> FORTRESS_GATE_ITEM = ITEMS.register("fortress_gate",
+            () -> new BlockItem(FORTRESS_GATE.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<com.teo.villagersoldiers.block.FortressGateBlockEntity>> FORTRESS_GATE_BE =
+            BLOCK_ENTITIES.register("fortress_gate",
+                    () -> BlockEntityType.Builder.of(
+                            com.teo.villagersoldiers.block.FortressGateBlockEntity::new,
+                            FORTRESS_GATE.get()).build(null));
+
+    // Gate Winch (v3.3): operates nearby portcullis & fortress gates
+    public static final RegistryObject<Block> GATE_WINCH = BLOCKS.register("gate_winch",
+            () -> new com.teo.villagersoldiers.block.GateWinchBlock(
+                    BlockBehaviour.Properties.of().mapColor(MapColor.WOOD)
+                            .strength(3.0f, 6.0f).sound(SoundType.WOOD).noOcclusion()));
+    public static final RegistryObject<Item> GATE_WINCH_ITEM = ITEMS.register("gate_winch",
+            () -> new BlockItem(GATE_WINCH.get(), new Item.Properties()));
+
+    // Fortress Brazier Lamp (v3.3): medieval iron streetlamp, light level 15
+    public static final RegistryObject<Block> FORTRESS_LAMP = BLOCKS.register("fortress_lamp",
+            () -> new com.teo.villagersoldiers.block.FortressLampBlock(
+                    BlockBehaviour.Properties.of().mapColor(MapColor.METAL)
+                            .strength(3.0f, 6.0f).sound(SoundType.LANTERN).noOcclusion()
+                            .lightLevel(state -> 15)));
+    public static final RegistryObject<Item> FORTRESS_LAMP_ITEM = ITEMS.register("fortress_lamp",
+            () -> new BlockItem(FORTRESS_LAMP.get(), new Item.Properties()));
+
+    // Arrow Slit Masonry (v3.3): reinforced 450 HP embrasure block
+    public static final RegistryObject<Block> ARROW_SLIT = BLOCKS.register("arrow_slit",
+            () -> new com.teo.villagersoldiers.block.ArrowSlitBlock(
+                    BlockBehaviour.Properties.of().mapColor(MapColor.STONE)
+                            .strength(5.5f, 1200.0f).sound(SoundType.STONE).noOcclusion()
+                            .requiresCorrectToolForDrops()));
+    public static final RegistryObject<Item> ARROW_SLIT_ITEM = ITEMS.register("arrow_slit",
+            () -> new BlockItem(ARROW_SLIT.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<com.teo.villagersoldiers.block.ArrowSlitBlockEntity>> ARROW_SLIT_BE =
+            BLOCK_ENTITIES.register("arrow_slit",
+                    () -> BlockEntityType.Builder.of(
+                            com.teo.villagersoldiers.block.ArrowSlitBlockEntity::new,
+                            ARROW_SLIT.get()).build(null));
 
     public static final RegistryObject<MenuType<com.teo.villagersoldiers.menu.ArrowTowerMenu>> ARROW_TOWER_MENU =
             MENUS.register("arrow_tower_menu", () -> IForgeMenuType.create(com.teo.villagersoldiers.menu.ArrowTowerMenu::new));
@@ -303,7 +347,7 @@ public class VillagerSoldiers {
             .icon(() -> new ItemStack(SOLDIER_EGG.get()))
             .displayItems((params, out) -> {
                 out.accept(SOLDIER_EGG.get()); out.accept(ARCHER_EGG.get());
-                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(PRIEST_EGG.get()); out.accept(CRAFTSMAN_EGG.get()); out.accept(MINER_EGG.get()); out.accept(FARMER_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get()); out.accept(DIAMOND_CHEVAL_ITEM.get()); out.accept(WALL_BRICK_ITEM.get()); out.accept(PORTCULLIS_ITEM.get());
+                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(PRIEST_EGG.get()); out.accept(CRAFTSMAN_EGG.get()); out.accept(MINER_EGG.get()); out.accept(FARMER_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get()); out.accept(DIAMOND_CHEVAL_ITEM.get()); out.accept(WALL_BRICK_ITEM.get()); out.accept(PORTCULLIS_ITEM.get()); out.accept(FORTRESS_GATE_ITEM.get()); out.accept(GATE_WINCH_ITEM.get()); out.accept(FORTRESS_LAMP_ITEM.get()); out.accept(ARROW_SLIT_ITEM.get());
                 out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
                 out.accept(WITCH_PRIEST_EGG.get()); out.accept(CREEPER_BOMBER_EGG.get());
                 out.accept(SKELETON_RIDER_EGG.get()); out.accept(SPIDER_SCOUT_EGG.get());

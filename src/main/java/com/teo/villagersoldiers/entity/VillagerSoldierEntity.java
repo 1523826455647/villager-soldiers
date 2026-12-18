@@ -162,6 +162,8 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         registerGoals(); // Mob constructor called it before soldierClass was set; redo now
         if (cls == SoldierClass.PATROL) entityData.set(DATA_MODE, MODE_PATROL);
         this.setPersistenceRequired();
+        this.setPathfindingMalus(com.teo.villagersoldiers.block.PortcullisBlock.PATH_TYPE, 0.0F);
+        this.setPathfindingMalus(com.teo.villagersoldiers.block.FortressGateBlock.PATH_TYPE, 0.0F);
         this.inventory.addListener(c -> syncEquipment());
     }
 

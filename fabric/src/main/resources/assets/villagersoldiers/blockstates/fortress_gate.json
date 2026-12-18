@@ -1,0 +1,94 @@
+{
+  "variants": {
+    "facing=north,open=false,side=left": {
+      "model": "villagersoldiers:block/fortress_gate"
+    },
+    "facing=north,open=true,side=left": {
+      "model": "villagersoldiers:block/fortress_gate_open_left"
+    },
+    "facing=north,open=false,side=center": {
+      "model": "villagersoldiers:block/fortress_gate"
+    },
+    "facing=north,open=true,side=center": {
+      "model": "villagersoldiers:block/fortress_gate_open_center"
+    },
+    "facing=north,open=false,side=right": {
+      "model": "villagersoldiers:block/fortress_gate"
+    },
+    "facing=north,open=true,side=right": {
+      "model": "villagersoldiers:block/fortress_gate_open_right"
+    },
+    "facing=east,open=false,side=left": {
+      "model": "villagersoldiers:block/fortress_gate",
+      "y": 90
+    },
+    "facing=east,open=true,side=left": {
+      "model": "villagersoldiers:block/fortress_gate_open_left",
+      "y": 90
+    },
+    "facing=east,open=false,side=center": {
+      "model": "villagersoldiers:block/fortress_gate",
+      "y": 90
+    },
+    "facing=east,open=true,side=center": {
+      "model": "villagersoldiers:block/fortress_gate_open_center",
+      "y": 90
+    },
+    "facing=east,open=false,side=right": {
+      "model": "villagersoldiers:block/fortress_gate",
+      "y": 90
+    },
+    "facing=east,open=true,side=right": {
+      "model": "villagersoldiers:block/fortress_gate_open_right",
+      "y": 90
+    },
+    "facing=south,open=false,side=left": {
+      "model": "villagersoldiers:block/fortress_gate",
+      "y": 180
+    },
+    "facing=south,open=true,side=left": {
+      "model": "villagersoldiers:block/fortress_gate_open_left",
+      "y": 180
+    },
+    "facing=south,open=false,side=center": {
+      "model": "villagersoldiers:block/fortress_gate",
+      "y": 180
+    },
+    "facing=south,open=true,side=center": {
+      "model": "villagersoldiers:block/fortress_gate_open_center",
+      "y": 180
+    },
+    "facing=south,open=false,side=right": {
+      "model": "villagersoldiers:block/fortress_gate",
+      "y": 180
+    },
+    "facing=south,open=true,side=right": {
+      "model": "villagersoldiers:block/fortress_gate_open_right",
+      "y": 180
+    },
+    "facing=west,open=false,side=left": {
+      "model": "villagersoldiers:block/fortress_gate",
+      "y": 270
+    },
+    "facing=west,open=true,side=left": {
+      "model": "villagersoldiers:block/fortress_gate_open_left",
+      "y": 270
+    },
+    "facing=west,open=false,side=center": {
+      "model": "villagersoldiers:block/fortress_gate",
+      "y": 270
+    },
+    "facing=west,open=true,side=center": {
+      "model": "villagersoldiers:block/fortress_gate_open_center",
+      "y": 270
+    },
+    "facing=west,open=false,side=right": {
+      "model": "villagersoldiers:block/fortress_gate",
+      "y": 270
+    },
+    "facing=west,open=true,side=right": {
+      "model": "villagersoldiers:block/fortress_gate_open_right",
+      "y": 270
+    }
+  }
+}

@@ -81,19 +81,17 @@ public class ChevalBashGoal extends Goal {
         double targetDist = toTarget.length();
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
-        java.util.Set<GlobalPos> works = new java.util.HashSet<>(ChevalDeFriseBlockEntity.REGISTRY);
-        works.addAll(com.teo.villagersoldiers.block.WallBrickBlockEntity.REGISTRY);
-        for (GlobalPos gp : works) {
+        for (GlobalPos gp : com.teo.villagersoldiers.block.DefenseWorks.allRegistered()) {
             if (!gp.dimension().equals(sl.dimension())) continue;
             BlockPos pos = gp.pos();
             Vec3 center = Vec3.atCenterOf(pos);
             double dist = mob.position().distanceTo(center);
             if (dist > 4.5 || dist >= bestDist) continue;
-            // The cheval must lie between the mob and its target.
+            // The defensive work must lie between the mob and its target.
             Vec3 toCheval = center.subtract(mob.position());
             if (toCheval.dot(toTarget) <= 0) continue;
             if (center.distanceTo(target.position()) >= targetDist) continue;
-            if (!com.teo.villagersoldiers.block.DefenseWorks.isWork(sl, pos)) continue;
+            if (!com.teo.villagersoldiers.block.DefenseWorks.isBlockingWork(sl, pos)) continue;
             best = pos;
             bestDist = dist;
         }
@@ -122,7 +120,7 @@ public class ChevalBashGoal extends Goal {
     public boolean canContinueToUse() {
         if (chevalPos == null) return false;
         if (!(mob.level() instanceof ServerLevel sl)
-                || !com.teo.villagersoldiers.block.DefenseWorks.isWork(sl, chevalPos))
+                || !com.teo.villagersoldiers.block.DefenseWorks.isBlockingWork(sl, chevalPos))
             return false;
         LivingEntity target = target();
         if (target != null) {

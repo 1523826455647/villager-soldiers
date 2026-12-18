@@ -1,1 +1,3 @@
-{"parent": "villagersoldiers:block/portcullis"}
+{
+  "parent": "villagersoldiers:block/portcullis"
+}

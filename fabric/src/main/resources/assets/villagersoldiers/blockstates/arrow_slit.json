@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "villagersoldiers:block/arrow_slit"
+    },
+    "facing=east": {
+      "model": "villagersoldiers:block/arrow_slit",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "villagersoldiers:block/arrow_slit",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "villagersoldiers:block/arrow_slit",
+      "y": 270
+    }
+  }
+}
