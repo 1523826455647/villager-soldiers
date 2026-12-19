@@ -412,7 +412,12 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
 
     private void syncEquipment() {
         if (level().isClientSide) return;
-        setItemSlot(EquipmentSlot.MAINHAND, inventory.getItem(0));
+        ItemStack mainHand = inventory.getItem(0);
+        if (eatingTicks > 0 && eatingSlot >= 6 && eatingSlot < INV_SIZE) {
+            ItemStack food = inventory.getItem(eatingSlot);
+            if (!food.isEmpty() && food.isEdible()) mainHand = food.copyWithCount(1);
+        }
+        setItemSlot(EquipmentSlot.MAINHAND, mainHand);
         setItemSlot(EquipmentSlot.HEAD, inventory.getItem(1));
         setItemSlot(EquipmentSlot.CHEST, inventory.getItem(2));
         setItemSlot(EquipmentSlot.LEGS, inventory.getItem(3));
@@ -1097,6 +1102,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             ItemStack shield = getOffhandItem();
             if (shield.is(Items.SHIELD)) {
                 shield.hurtAndBreak(1 + (int) amount, this, e -> e.broadcastBreakEvent(EquipmentSlot.OFFHAND));
+                if (shield.isEmpty()) inventory.setItem(5, ItemStack.EMPTY);
                 syncEquipment();
             }
             // Knight block counter: a successful block answers with an immediate strike
@@ -1269,6 +1275,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
 
     class EatFoodGoal extends Goal {
         EatFoodGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+        @Override public boolean requiresUpdateEveryTick() { return true; }
         private int findFood(boolean golden) {
             for (int i = 6; i < INV_SIZE; i++) {
                 ItemStack s = inventory.getItem(i);
@@ -1285,27 +1292,46 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             return false;
         }
         @Override public boolean canContinueToUse() { return eatingTicks > 0 && eatingSlot >= 0; }
-        @Override public void start() { eatingTicks = 32; getNavigation().stop(); }
-        @Override public void stop() { eatingTicks = 0; eatingSlot = -1; }
+        @Override public void start() {
+            eatingTicks = 32;
+            getNavigation().stop();
+            syncEquipment();
+        }
+        @Override public void stop() {
+            eatingTicks = 0;
+            eatingSlot = -1;
+            syncEquipment();
+        }
         @Override public void tick() {
-            if (eatingSlot < 0) return;
+            if (eatingSlot < 6 || eatingSlot >= INV_SIZE) { eatingTicks = 0; return; }
             ItemStack s = inventory.getItem(eatingSlot);
-            if (s.isEmpty()) { eatingTicks = 0; return; }
-            setItemSlot(EquipmentSlot.MAINHAND, s);
-            if (eatingTicks % 8 == 0) level().playSound(null, blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.NEUTRAL, 0.7f, 1.0f);
+            if (s.isEmpty() || !s.isEdible() || s.is(Items.ROTTEN_FLESH)) { eatingTicks = 0; return; }
+            if (!ItemStack.isSameItemSameTags(getMainHandItem(), s)) {
+                setItemSlot(EquipmentSlot.MAINHAND, s.copyWithCount(1));
+            }
+            if (eatingTicks % 8 == 0) {
+                level().playSound(null, blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.NEUTRAL, 0.7f, 1.0f);
+            }
             if (--eatingTicks <= 0) {
-                FoodProperties food = s.getFoodProperties(VillagerSoldierEntity.this);
-                if (s.is(Items.ENCHANTED_GOLDEN_APPLE)) {
-                    addEffect(new MobEffectInstance(MobEffects.REGENERATION, 400, 1));
-                    addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 2400, 3));
-                    addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 6000, 0));
-                    addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 6000, 0));
-                } else if (s.is(Items.GOLDEN_APPLE)) {
-                    addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 1));
-                    addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 2400, 0));
+                int slot = eatingSlot;
+                eatingTicks = 0;
+                eatingSlot = -1;
+                ItemStack eaten = inventory.removeItem(slot, 1);
+                if (inventory.getItem(slot).isEmpty()) inventory.setItem(slot, ItemStack.EMPTY);
+                if (!eaten.isEmpty() && eaten.isEdible()) {
+                    FoodProperties food = eaten.getFoodProperties(VillagerSoldierEntity.this);
+                    if (eaten.is(Items.ENCHANTED_GOLDEN_APPLE)) {
+                        addEffect(new MobEffectInstance(MobEffects.REGENERATION, 400, 1));
+                        addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 2400, 3));
+                        addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 6000, 0));
+                        addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 6000, 0));
+                    } else if (eaten.is(Items.GOLDEN_APPLE)) {
+                        addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 1));
+                        addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 2400, 0));
+                    }
+                    if (food != null) heal(food.getNutrition());
+                    level().playSound(null, blockPosition(), SoundEvents.PLAYER_BURP, SoundSource.NEUTRAL, 0.5f, 1.0f);
                 }
-                if (food != null) heal(food.getNutrition());
-                s.shrink(1);
                 syncEquipment();
             }
         }
@@ -2096,7 +2122,11 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         private boolean consumeArrow() {
             for (int i = 6; i < INV_SIZE; i++) {
                 ItemStack s = inventory.getItem(i);
-                if (s.getItem() instanceof ArrowItem) { s.shrink(1); return true; }
+                if (!s.isEmpty() && s.getItem() instanceof ArrowItem) {
+                    ItemStack used = inventory.removeItem(i, 1);
+                    if (inventory.getItem(i).isEmpty()) inventory.setItem(i, ItemStack.EMPTY);
+                    return !used.isEmpty();
+                }
             }
             return false;
         }
