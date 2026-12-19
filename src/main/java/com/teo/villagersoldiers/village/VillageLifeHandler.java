@@ -56,7 +56,10 @@ public class VillageLifeHandler {
         boolean equippedHoe;
     }
     private static final Map<UUID, Militia> MILITIA = new ConcurrentHashMap<>();
-    private static final float MILITIA_DAMAGE = 3.0f;
+    private static final float MILITIA_DAMAGE = 1.5f;
+    // Vanilla Villager base speed is 0.5 (vs. Soldier 0.30 * 1.15 = 0.345), so 0.55 -> 0.275.
+    private static final double MILITIA_SPEED = 0.55;
+    private static final int MILITIA_ATTACK_CD = 30; // 1.5s per swing (~1.0 DPS)
     private static final int MILITIA_TICKS = 400; // 20s of fight-back, refreshed by further hits
 
     public static void onLivingHurt(LivingHurtEvent event) {
@@ -79,10 +82,12 @@ public class VillageLifeHandler {
     }
 
     private static void startMilitia(Villager villager, LivingEntity attacker) {
+        boolean isNew = !MILITIA.containsKey(villager.getUUID());
         Militia m = MILITIA.computeIfAbsent(villager.getUUID(), k -> new Militia());
         m.villager = villager;
         m.target = attacker;
         m.ticksLeft = MILITIA_TICKS;
+        if (isNew) m.attackCd = MILITIA_ATTACK_CD / 2;
         if (villager.getMainHandItem().isEmpty()) {
             villager.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_HOE));
             m.equippedHoe = true;
@@ -147,11 +152,11 @@ public class VillageLifeHandler {
             v.getLookControl().setLookAt(t, 30.0f, 30.0f);
             double dist = v.distanceTo(t);
             if (dist > 2.6) {
-                v.getNavigation().moveTo(t, 1.15);
+                v.getNavigation().moveTo(t, MILITIA_SPEED);
             } else {
                 v.getNavigation().stop();
                 if (--m.attackCd <= 0) {
-                    m.attackCd = 20;
+                    m.attackCd = MILITIA_ATTACK_CD;
                     v.swing(InteractionHand.MAIN_HAND);
                     t.hurt(v.damageSources().mobAttack(v), MILITIA_DAMAGE);
                     Vec3 dir = t.position().subtract(v.position());
