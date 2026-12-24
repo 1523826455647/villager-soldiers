@@ -11,7 +11,7 @@ public enum SoldierClass {
     AMMO_RUNNER("ammo_runner", 20.0, 2.0, 0.34, 2.0, 0.2),
     CROSSBOWMAN("crossbowman", 22.0, 3.0, 0.31, 2.0, 0.6),
     // Priest (v3.0.0): HP 24, magic book, AoE heal + Goddess triple spear.
-    // Heal (2 HP / 4s) and spear damage (5, undead 10) are fixed by spec and
+    // Heal (2 HP / 4s) and spear damage (2.5, undead 10; 12 ticks apart, armor applies) are fixed by spec and
     // do not scale with level; only max health grows (+2/level).
     PRIEST("priest", 24.0, 2.0, 0.24, 2.0, 0.5),
     CRAFTSMAN("craftsman", 22.0, 2.0, 0.32, 2.0, 0.2),

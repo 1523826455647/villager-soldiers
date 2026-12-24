@@ -12,6 +12,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
@@ -112,6 +113,13 @@ public class VillageLifeHandler {
                     v.getBoundingBox().inflate(10),
                     e -> e.isAlive() && e instanceof Enemy
                             && !(e instanceof VillagerSoldierEntity))) {
+                if (!v.hasLineOfSight(mob)) {
+                    if (Math.abs(mob.getY() - v.getY()) >= 2.0) continue;
+                    if (mob.getTarget() != v && !v.level().canSeeSky(mob.blockPosition().above())) {
+                        var p = v.getNavigation().createPath(mob, 2);
+                        if (p == null || !p.canReach()) continue;
+                    }
+                }
                 double d = v.distanceToSqr(mob);
                 if ((mob.getTarget() == v || d < 36) && d < best) {
                     best = d;
@@ -127,6 +135,23 @@ public class VillageLifeHandler {
             m.villager.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
     }
 
+    private static void clearMilitiaPanic(Villager v) {
+        v.getBrain().eraseMemory(MemoryModuleType.HURT_BY);
+        v.getBrain().eraseMemory(MemoryModuleType.HURT_BY_ENTITY);
+        v.getBrain().eraseMemory(MemoryModuleType.NEAREST_HOSTILE);
+        v.getBrain().eraseMemory(MemoryModuleType.IS_PANICKING);
+        v.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        if (v.getBrain().isActive(Activity.PANIC)) {
+            v.getBrain().updateActivityFromSchedule(v.level().getDayTime(), v.level().getGameTime());
+        }
+    }
+
+    private static void suppressMilitiaPanic() {
+        for (Militia m : MILITIA.values()) {
+            if (m.villager != null && m.villager.isAlive()) clearMilitiaPanic(m.villager);
+        }
+    }
+
     private static void tickMilitia() {
         Iterator<Militia> it = MILITIA.values().iterator();
         while (it.hasNext()) {
@@ -135,6 +160,7 @@ public class VillageLifeHandler {
             LivingEntity t = m.target;
             boolean done = v == null || !v.isAlive() || t == null || !t.isAlive()
                     || --m.ticksLeft <= 0 || v.distanceToSqr(t) > 32 * 32
+                    || (Math.abs(t.getY() - v.getY()) >= 3.0 && !v.hasLineOfSight(t))
                     || v.getHealth() / v.getMaxHealth() < 0.30f; // badly hurt: flee instead
             if (done) {
                 if (v != null && v.isAlive()) endMilitia(m);
@@ -144,11 +170,7 @@ public class VillageLifeHandler {
             // Suppress the villager brain's panic-flee while fighting back:
             // otherwise PANIC walk targets override the militia navigation
             // and the villager just runs away holding the hoe.
-            v.getBrain().eraseMemory(MemoryModuleType.HURT_BY);
-            v.getBrain().eraseMemory(MemoryModuleType.HURT_BY_ENTITY);
-            v.getBrain().eraseMemory(MemoryModuleType.NEAREST_HOSTILE);
-            v.getBrain().eraseMemory(MemoryModuleType.IS_PANICKING);
-            v.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+            clearMilitiaPanic(v);
             v.getLookControl().setLookAt(t, 30.0f, 30.0f);
             double dist = v.distanceTo(t);
             if (dist > 2.6) {
@@ -393,6 +415,10 @@ public class VillageLifeHandler {
     private static int serverTicks = 0;
 
     public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) {
+            suppressMilitiaPanic();
+            return;
+        }
         if (event.phase != TickEvent.Phase.END) return;
         tickMilitia();
         if (++serverTicks % 20 == 0) {
