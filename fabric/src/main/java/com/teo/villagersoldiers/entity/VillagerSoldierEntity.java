@@ -152,6 +152,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     private boolean retreating = false;
     private int retreatTicks = 0;
     private int retreatCooldownTicks = 0;
+    private int lastHurtTick = -1000;
     // Pursuit / mop-up memory: after engaging, remember the last enemy
     // position and keep hunting leftovers for 60s within 64 blocks of the
     // guard post, so scattered survivors don't cause a stalemate.
@@ -164,8 +165,8 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     private UUID trackedTargetUuid = null;
     private float trackedTargetHealth = 0;
     private int targetStaleTicks = 0;
-    private UUID ignoredTargetUuid = null;
-    private int ignoreTicks = 0;
+    private final java.util.Map<UUID, Long> ignoredTargets = new java.util.HashMap<>();
+    private final java.util.Map<UUID, long[]> pathReachCache = new java.util.HashMap<>();
     // Knight / elite skills
     private int warCryCooldown = 0;
     private int chargeCooldown = 0;
@@ -582,7 +583,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                 }
             });
             targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Mob.class, 10, true, false,
-                    e -> e instanceof Enemy && !(e instanceof VillagerSoldierEntity)));
+                    this::isTargetableEnemy));
         }
     }
 
@@ -827,8 +828,8 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         if (supplyCooldown > 0) supplyCooldown--;
         if (ammoCooldown > 0) ammoCooldown--;
         if (depositCooldown > 0) depositCooldown--;
-        if (ignoreTicks > 0) ignoreTicks--;
         if (retreating && getHealth() / getMaxHealth() >= 0.5f) retreating = false;
+        if (retreating && hasAnyFood() && !hasCombatFood() && !outOfCombat()) retreating = false;
         if (retreatCooldownTicks > 0) retreatCooldownTicks--;
         // Retreat timeout: if nothing restores health within 30s, give
         // up retreating and fight instead of stalemating at the post.
@@ -859,7 +860,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         boolean pursuing = pursuitTicks > 0 && !retreating && !isNonCombat()
                 && (getMode() == MODE_GUARD || getMode() == MODE_PATROL);
 
-        // Stale-target drop: no damage to a far target for 10s = unreachable.
+        // Stale-target drop: drop unreachable targets (even within 12 blocks if unseen/buried).
         if (curTarget != null && curTarget.isAlive() && curTarget instanceof Enemy && !isNonCombat()) {
             if (!curTarget.getUUID().equals(trackedTargetUuid)) {
                 trackedTargetUuid = curTarget.getUUID();
@@ -870,16 +871,24 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                 targetStaleTicks = 0;
             } else {
                 if (curTarget.getHealth() > trackedTargetHealth) trackedTargetHealth = curTarget.getHealth();
-                targetStaleTicks++;
+                if (eatingTicks <= 0) targetStaleTicks++;
             }
-            boolean ignored = ignoreTicks > 0 && curTarget.getUUID().equals(ignoredTargetUuid);
-            if (!retreating && ((targetStaleTicks > 200 && distanceTo(curTarget) > 12)
+            boolean ignored = isTargetIgnored(curTarget);
+            boolean unseenStale = targetStaleTicks > 140
+                    && !hasLineOfSight(curTarget) && !canShootTarget(curTarget);
+            boolean farStale = targetStaleTicks > 200 && distanceTo(curTarget) > 12;
+            boolean buriedUnreachable = targetStaleTicks > 40 && (tickCount % 20 == 0)
+                    && !isReachableThreat(curTarget);
+            if (!retreating && (unseenStale || farStale || buriedUnreachable
                     || (ignored && tickCount - getLastHurtByMobTimestamp() > 100))) {
-                ignoredTargetUuid = curTarget.getUUID();
-                ignoreTicks = 600;
+                ignoreTarget(curTarget.getUUID(), 600L);
                 setTarget(null);
                 trackedTargetUuid = null;
                 targetStaleTicks = 0;
+                if (lastEnemyPos != null && lastEnemyPos.distanceToSqr(curTarget.position()) <= 25.0) {
+                    pursuitTicks = 0;
+                    lastEnemyPos = null;
+                }
             }
         } else {
             trackedTargetUuid = null;
@@ -908,7 +917,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         // Alarm: an engaged soldier calls guard/patrol allies within 48.
         LivingEntity engaged = getTarget();
         if (!retreating && engaged != null && engaged.isAlive() && engaged instanceof Enemy
-                && alarmCooldown <= 0) broadcastAlarm(engaged);
+                && alarmCooldown <= 0 && canBroadcastAlarm(engaged)) broadcastAlarm(engaged);
 
         // Player aggression: besiege the hostile player until they die.
         // No timer; ends on death or creative/spectator switch. A player
@@ -977,9 +986,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     private List<Mob> scanFoes(double radius, boolean leashToGuard) {
         Vec3 guardCenter = Vec3.atCenterOf(getGuardPos());
         List<Mob> foes = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(radius),
-                e -> e instanceof Enemy && e.isAlive() && !(e instanceof VillagerSoldierEntity)
-                        && !(ignoreTicks > 0 && e.getUUID().equals(ignoredTargetUuid))
-                        && !(Math.abs(e.getY() - getY()) > 12.0 && !canShootTarget(e))
+                e -> isTargetableEnemy(e)
                         && (!leashToGuard || e.position().distanceToSqr(guardCenter) <= PURSUIT_RADIUS * PURSUIT_RADIUS));
         boolean rangedLoS = soldierClass == SoldierClass.ARCHER || soldierClass == SoldierClass.CROSSBOWMAN
                 || soldierClass == SoldierClass.PRIEST;
@@ -1206,10 +1213,14 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         boolean wasBlocking = isBlocking();
         boolean result = super.hurt(source, amount);
         if (level().isClientSide) return result;
-        if (result && !isNonCombat()
-                && source.getEntity() instanceof Enemy && source.getEntity() instanceof LivingEntity attacker) {
-            pursuitTicks = PURSUIT_TICKS;
-            lastEnemyPos = attacker.position();
+        if (result && source.getEntity() instanceof LivingEntity attacker) {
+            if (amount > 0) lastHurtTick = tickCount;
+            ignoredTargets.remove(attacker.getUUID());
+            pathReachCache.remove(attacker.getUUID());
+            if (!isNonCombat() && attacker instanceof Enemy) {
+                pursuitTicks = PURSUIT_TICKS;
+                lastEnemyPos = attacker.position();
+            }
         }
         // Backup siege trigger (ModEvents broadcasts to the whole squad;
         // this covers the victim itself even if the event path changes).
@@ -1265,6 +1276,84 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         syncEquipment();
     }
 
+    private boolean isTargetIgnored(LivingEntity target) {
+        if (target == null || ignoredTargets.isEmpty()) return false;
+        Long until = ignoredTargets.get(target.getUUID());
+        if (until == null) return false;
+        if (level().getGameTime() >= until) {
+            ignoredTargets.remove(target.getUUID());
+            return false;
+        }
+        return true;
+    }
+
+    private void ignoreTarget(UUID uuid, long durationTicks) {
+        long now = level().getGameTime();
+        if (ignoredTargets.size() > 32) {
+            ignoredTargets.entrySet().removeIf(en -> now >= en.getValue());
+        }
+        ignoredTargets.put(uuid, now + durationTicks);
+    }
+
+    private boolean canPathToTarget(LivingEntity target) {
+        long now = level().getGameTime();
+        long[] cached = pathReachCache.get(target.getUUID());
+        if (cached != null && now - cached[0] < 40L) {
+            return cached[1] != 0L;
+        }
+        if (pathReachCache.size() > 64) {
+            pathReachCache.entrySet().removeIf(en -> now - en.getValue()[0] >= 40L);
+        }
+        Path p = navMob().getNavigation().createPath(target, 2);
+        boolean ok = false;
+        if (p != null && p.canReach()) {
+            net.minecraft.world.level.pathfinder.Node end = p.getEndNode();
+            ok = end != null && Math.abs(end.y - target.getBlockY()) <= 1;
+        }
+        pathReachCache.put(target.getUUID(), new long[]{now, ok ? 1L : 0L});
+        return ok;
+    }
+
+    /**
+     * Whether an enemy can actually be engaged (visible/shootable, or reachable
+     * via a walkable path to its elevation). Stops surface soldiers from locking
+     * onto cave monsters under the village and bunching/spinning above them.
+     */
+    private boolean isReachableThreat(LivingEntity e) {
+        if (e == null || !e.isAlive()) return false;
+        if (hasLineOfSight(e) || canShootTarget(e)) return true;
+        double selfY = navMob().getY();
+        double absDy = Math.abs(e.getY() - selfY);
+        if (absDy > 12.0) return false;
+        // Vertically separated with no line of sight (underground cave, cellar,
+        // high ledge/roof): require a walkable path to the target's elevation.
+        if (absDy >= 2.0) {
+            return canPathToTarget(e);
+        }
+        // Same elevation with no LoS: if under solid cover (e.g. sealed hillside
+        // cave) within pathing range, verify a path exists (village houses with
+        // wooden doors pass because GroundPathNavigation can open doors).
+        if (distanceToSqr(e) <= 28.0 * 28.0 && !level().canSeeSky(e.blockPosition().above())) {
+            return canPathToTarget(e);
+        }
+        return true;
+    }
+
+    private boolean isTargetableEnemy(LivingEntity e) {
+        if (!(e instanceof Enemy) || !e.isAlive() || e instanceof VillagerSoldierEntity) return false;
+        if (isTargetIgnored(e)) return false;
+        if (isPurifiable(e) && priestNearby(e)) return false;
+        return isReachableThreat(e);
+    }
+
+    private boolean canBroadcastAlarm(LivingEntity enemy) {
+        if (enemy == null || !enemy.isAlive()) return false;
+        if (hasLineOfSight(enemy) || canShootTarget(enemy)) return true;
+        return Math.abs(enemy.getY() - navMob().getY()) < 2.5
+                && distanceToSqr(enemy) <= 12.0 * 12.0
+                && canPathToTarget(enemy);
+    }
+
     /**
      * Alarm linkage: guard/patrol allies within 48 blocks switch to the
      * same target. A 10s cooldown (also on responders, so alarms do not
@@ -1295,7 +1384,16 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     }
 
     private void receiveAlarm(LivingEntity enemy) {
-        if (ignoreTicks > 0 && enemy.getUUID().equals(ignoredTargetUuid)) return;
+        if (enemy == null || !enemy.isAlive() || isTargetIgnored(enemy)) return;
+        if (isPurifiable(enemy) && priestNearby(enemy)) return;
+        if (distanceToSqr(enemy) <= 28.0 * 28.0) {
+            if (!isReachableThreat(enemy)) return;
+        } else {
+            double absDy = Math.abs(enemy.getY() - navMob().getY());
+            if (absDy > 12.0 && !canShootTarget(enemy)) return;
+            if (absDy >= 2.5 && !hasLineOfSight(enemy) && !canShootTarget(enemy)
+                    && !level().canSeeSky(enemy.blockPosition().above())) return;
+        }
         setTarget(enemy);
         alarmTargetUuid = enemy.getUUID();
         alarmLeashTicks = 600;
@@ -1412,7 +1510,18 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         }
     }
 
-    /** Auto-eat: golden apple below 30% HP, ordinary food below 50%. */
+    private static boolean isCombatFood(ItemStack stack) {
+        return stack.is(Items.GOLDEN_APPLE) || stack.is(Items.ENCHANTED_GOLDEN_APPLE);
+    }
+
+    private boolean hasCombatFood() {
+        for (int i = 6; i < INV_SIZE; i++) {
+            if (isCombatFood(inventory.getItem(i))) return true;
+        }
+        return false;
+    }
+
+    /** Auto-eat: golden apples may be eaten in combat below 30% HP; ordinary food is only eaten below 50% HP once outOfCombat(). */
     class EatFoodGoal extends Goal {
         EatFoodGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
         @Override public boolean requiresUpdateEveryTick() { return true; }
@@ -1420,18 +1529,35 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             for (int i = 6; i < INV_SIZE; i++) {
                 ItemStack s = inventory.getItem(i);
                 if (s.isEmpty() || !isEdible(s) || s.is(Items.ROTTEN_FLESH)) continue;
-                boolean isGolden = s.is(Items.GOLDEN_APPLE) || s.is(Items.ENCHANTED_GOLDEN_APPLE);
-                if (isGolden == golden) return i;
+                if (isCombatFood(s) == golden) return i;
             }
             return -1;
         }
         @Override public boolean canUse() {
             float ratio = getHealth() / getMaxHealth();
-            if (ratio < 0.30 && findFood(true) >= 0) { eatingSlot = findFood(true); return true; }
-            if (ratio < 0.50 && findFood(false) >= 0) { eatingSlot = findFood(false); return true; }
+            if (ratio < 0.30f) {
+                int goldenSlot = findFood(true);
+                if (goldenSlot >= 0) {
+                    eatingSlot = goldenSlot;
+                    return true;
+                }
+            }
+            if (ratio < 0.50f && outOfCombat()) {
+                int normalSlot = findFood(false);
+                if (normalSlot >= 0) {
+                    eatingSlot = normalSlot;
+                    return true;
+                }
+            }
             return false;
         }
-        @Override public boolean canContinueToUse() { return eatingTicks > 0 && eatingSlot >= 0; }
+        @Override public boolean canContinueToUse() {
+            if (eatingTicks <= 0 || eatingSlot < 6 || eatingSlot >= INV_SIZE) return false;
+            ItemStack s = inventory.getItem(eatingSlot);
+            if (s.isEmpty() || !isEdible(s) || s.is(Items.ROTTEN_FLESH)) return false;
+            if (!isCombatFood(s) && !outOfCombat()) return false;
+            return true;
+        }
         @Override public void start() {
             eatingTicks = 32;
             getNavigation().stop();
@@ -1446,6 +1572,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             if (eatingSlot < 6 || eatingSlot >= INV_SIZE) { eatingTicks = 0; return; }
             ItemStack s = inventory.getItem(eatingSlot);
             if (s.isEmpty() || !isEdible(s) || s.is(Items.ROTTEN_FLESH)) { eatingTicks = 0; return; }
+            if (!isCombatFood(s) && !outOfCombat()) { eatingTicks = 0; return; }
             if (!ItemStack.isSameItemSameComponents(getMainHandItem(), s)) {
                 setItemSlot(EquipmentSlot.MAINHAND, s.copyWithCount(1));
             }
@@ -1570,7 +1697,8 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     }
     private boolean workerDanger() {
         return !level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(10),
-                e -> e.isAlive() && e instanceof Enemy && !(e instanceof VillagerSoldierEntity)).isEmpty();
+                e -> e.isAlive() && e instanceof Enemy && !(e instanceof VillagerSoldierEntity)
+                        && isReachableThreat(e)).isEmpty();
     }
     /** Insert into crate, return true if fully stored. */
     private boolean insertWorkerGoods(SupplyCrateBlockEntity crate, ItemStack goods) {
@@ -1924,11 +2052,11 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
 
     /**
      * Priest combat (v3.0.0): the Goddess's three spears. Every 3.5s a
-     * volley of three light-spear beams, range 28; each spear deals 5
-     * magic damage, doubled to 10 against undead (humanoids take the
-     * plain 5). Spears are spaced 12 ticks apart so each lands outside
-     * the target's 10-tick post-hit invulnerability window instead of
-     * being swallowed by it. Kites inside 8 blocks like the archer.
+     * volley of three light-spear beams, range 28; each spear deals 2.5
+     * physical damage (mobAttack, armor applies) against non-undead targets
+     * and 10 against undead. Spears are spaced 12 ticks apart so each lands
+     * outside the target's 10-tick post-hit invulnerability window instead
+     * of being swallowed by it. Kites inside 8 blocks like the archer.
      */
     class PriestCombatGoal extends Goal {
         PriestCombatGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
@@ -1976,11 +2104,11 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         }
     }
 
-    /** One light-spear beam: 5 magic damage, 10 against undead. */
+    /** One light-spear beam: 2.5 physical damage (armor applies), 10 against undead. */
     private void fireHolySpear(LivingEntity target) {
         swing(InteractionHand.MAIN_HAND);
         castingTicks = 16;
-        float damage = Reg.isUndead(target) ? 10.0f : 5.0f;
+        float damage = Reg.isUndead(target) ? 10.0f : 2.5f;
         if (level() instanceof ServerLevel sl) {
             Vec3 from = position().add(0, 1.5, 0);
             Vec3 to = target.position().add(0, target.getBbHeight() * 0.6, 0);
@@ -1994,7 +2122,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         }
         level().playSound(null, blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME,
                 SoundSource.NEUTRAL, 0.6f, 1.7f);
-        target.hurt(damageSources().indirectMagic(this, this), damage);
+        target.hurt(damageSources().mobAttack(this), damage);
     }
 
     class FleeGoal extends Goal {
@@ -2010,7 +2138,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                 }
             }
             List<Mob> mobs = level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(10),
-                    e -> e instanceof Enemy && e.isAlive());
+                    e -> e instanceof Enemy && e.isAlive() && isReachableThreat(e));
             if (mobs.isEmpty()) return false;
             threat = mobs.get(0);
             return true;
@@ -2263,9 +2391,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         private LivingEntity pickTarget() {
             LivingEntity cur = getTarget();
             if (cur instanceof Player hp && isHostileTo(hp) && hp.isAlive()) return hp;
-            if (cachedTarget != null && cachedTarget.isAlive()
-                    && !(ignoreTicks > 0 && cachedTarget.getUUID().equals(ignoredTargetUuid))
-                    && !(isPurifiable(cachedTarget) && priestNearby(cachedTarget))
+            if (cachedTarget != null && isTargetableEnemy(cachedTarget)
                     && canShootTarget(cachedTarget)
                     && --cacheTicks > 0)
                 return cachedTarget;
@@ -2273,10 +2399,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             LivingEntity bestVisible = null;
             LivingEntity bestFallback = null;
             for (Mob e : level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(32),
-                    m -> m instanceof Enemy && m.isAlive() && !(m instanceof VillagerSoldierEntity)
-                            && !(ignoreTicks > 0 && m.getUUID().equals(ignoredTargetUuid))
-                            && !(isPurifiable(m) && priestNearby(m))
-                            && !(Math.abs(m.getY() - getY()) > 12.0 && !canShootTarget(m)))) {
+                    VillagerSoldierEntity.this::isTargetableEnemy)) {
                 if (canShootTarget(e)) {
                     if (bestVisible == null || e.getHealth() > bestVisible.getHealth()) bestVisible = e;
                 } else {
@@ -2550,9 +2673,17 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
 
     private boolean outOfCombat() {
         if (getTarget() != null && getTarget().isAlive()) return false;
-        if (tickCount - getLastHurtByMobTimestamp() < 100) return false;
+        if (tickCount - lastHurtTick < 100) return false;
+        int lastHurtMob = getLastHurtByMobTimestamp();
+        if (lastHurtMob > 0 && tickCount - lastHurtMob < 100) return false;
+        if (hostilePlayerUuid != null && level() instanceof ServerLevel sl) {
+            Player hp = sl.getEntity(hostilePlayerUuid) instanceof Player p ? p : null;
+            if (hp != null && hp.isAlive() && !hp.isCreative() && !hp.isSpectator()
+                    && distanceToSqr(hp) <= 16.0 * 16.0) return false;
+        }
         return level().getEntitiesOfClass(Mob.class, getBoundingBox().inflate(12),
-                e -> e instanceof Enemy && e.isAlive() && !(e instanceof VillagerSoldierEntity)).isEmpty();
+                e -> e instanceof Enemy && e.isAlive() && !(e instanceof VillagerSoldierEntity)
+                        && isReachableThreat(e)).isEmpty();
     }
 
     private BlockPos findAnyCrate(boolean needSpaceForLoot) {
@@ -3226,14 +3357,19 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     /** Mop-up: move to the last known enemy position and re-scan there. */
     class PursuitGoal extends Goal {
         private int repath = 0;
+        private int failCount = 0;
         PursuitGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
         @Override public boolean canUse() {
             if (retreating || eatingTicks > 0 || isNonCombat()) return false;
             if (getMode() != MODE_GUARD && getMode() != MODE_PATROL) return false;
             if (getTarget() != null || pursuitTicks <= 0 || lastEnemyPos == null) return false;
+            double dx = lastEnemyPos.x - getX(), dz = lastEnemyPos.z - getZ();
+            double horizDistSqr = dx * dx + dz * dz;
+            if (horizDistSqr <= 25.0 && Math.abs(lastEnemyPos.y - navMob().getY()) >= 2.5) return false;
             return position().distanceTo(lastEnemyPos) > 6.0;
         }
         @Override public boolean canContinueToUse() { return canUse(); }
+        @Override public void start() { failCount = 0; repath = 0; }
         @Override public void stop() { navMob().getNavigation().stop(); }
         @Override public void tick() {
             if (lastEnemyPos == null) return;
@@ -3241,7 +3377,10 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             Vec3 dest = lastEnemyPos;
             if (dest.distanceTo(guard) > PURSUIT_RADIUS)
                 dest = guard.add(dest.subtract(guard).normalize().scale(PURSUIT_RADIUS));
-            if (position().distanceTo(dest) <= 4.0) {
+            double dx = dest.x - getX(), dz = dest.z - getZ();
+            double horizDistSqr = dx * dx + dz * dz;
+            double absDy = Math.abs(dest.y - navMob().getY());
+            if (position().distanceTo(dest) <= 4.0 || (horizDistSqr <= 16.0 && absDy >= 2.5)) {
                 pursuitTicks = 0;
                 lastEnemyPos = null;
                 navMob().getNavigation().stop();
@@ -3250,7 +3389,18 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             if (isPassenger()) steerMountToward(dest, 0.3);
             else if (--repath <= 0) {
                 repath = 15;
-                getNavigation().moveTo(dest.x, dest.y, dest.z, 1.15);
+                Path p = getNavigation().createPath(BlockPos.containing(dest), 2);
+                if (p == null || (!p.canReach() && absDy >= 2.5)) {
+                    if (++failCount >= 3) {
+                        pursuitTicks = 0;
+                        lastEnemyPos = null;
+                        navMob().getNavigation().stop();
+                        return;
+                    }
+                } else {
+                    failCount = 0;
+                    getNavigation().moveTo(p, 1.15);
+                }
             }
         }
     }
