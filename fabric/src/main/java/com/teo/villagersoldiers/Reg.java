@@ -148,6 +148,10 @@ public final class Reg {
             Reg.<TankEntity>monsterType(TankEntity::new, 2.4f, 1.9f, "tank");
     public static final EntityType<PillagerFaction.PillagerCaptain> PILLAGER_CAPTAIN =
             Reg.<PillagerFaction.PillagerCaptain>monsterType(PillagerFaction.PillagerCaptain::new, 0.6f, 1.95f, "pillager_captain");
+    public static final EntityType<com.teo.villagersoldiers.entity.HookProjectileEntity> HOOK_PROJECTILE =
+            EntityType.Builder.<com.teo.villagersoldiers.entity.HookProjectileEntity>of(
+                            com.teo.villagersoldiers.entity.HookProjectileEntity::new, MobCategory.MISC)
+                    .sized(0.35f, 0.35f).clientTrackingRange(6).updateInterval(2).build("hook_projectile");
 
     // ------------------------------------------------------------------
     // Blocks + block items
@@ -274,6 +278,8 @@ public final class Reg {
     // Special villager weapons (v2.7)
     public static final Item HUNTER_LONGBOW = new HunterLongbowItem(
             new Item.Properties().stacksTo(1).durability(576).rarity(Rarity.UNCOMMON));
+    public static final Item HOOK_ROD = new com.teo.villagersoldiers.item.HookRodItem(
+            new Item.Properties().stacksTo(1).durability(128).rarity(Rarity.UNCOMMON));
     public static final Item HEALER_STAFF = new HealerStaffItem(
             new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON));
     // Priest (v3.0.0): magic book weapon + Goddess's Blessing armor set.
@@ -378,6 +384,7 @@ public final class Reg {
         reg(BuiltInRegistries.ENTITY_TYPE, "witch_mage", WITCH_MAGE);
         reg(BuiltInRegistries.ENTITY_TYPE, "stone_golem", STONE_GOLEM);
         reg(BuiltInRegistries.ENTITY_TYPE, "tank", TANK);
+        reg(BuiltInRegistries.ENTITY_TYPE, "hook_projectile", HOOK_PROJECTILE);
 
         // Blocks
         reg(BuiltInRegistries.BLOCK, "supply_crate", SUPPLY_CRATE);
@@ -448,6 +455,7 @@ public final class Reg {
         reg(BuiltInRegistries.ITEM, "xp_crystal", XP_CRYSTAL);
         reg(BuiltInRegistries.ITEM, "war_banner", WAR_BANNER);
         reg(BuiltInRegistries.ITEM, "hunter_longbow", HUNTER_LONGBOW);
+        reg(BuiltInRegistries.ITEM, "hook_rod", HOOK_ROD);
         reg(BuiltInRegistries.ITEM, "healer_staff", HEALER_STAFF);
         reg(BuiltInRegistries.ITEM, "magic_book", MAGIC_BOOK);
         reg(BuiltInRegistries.ITEM, "goddess_mitre", GODDESS_MITRE);
@@ -536,6 +544,7 @@ public final class Reg {
                     output.accept(XP_CRYSTAL);
                     output.accept(WAR_BANNER);
                     output.accept(HUNTER_LONGBOW);
+                    output.accept(HOOK_ROD);
                     output.accept(HEALER_STAFF);
                     output.accept(MAGIC_BOOK);
                     output.accept(GODDESS_MITRE);

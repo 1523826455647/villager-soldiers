@@ -59,6 +59,7 @@ public class ClientSetup {
         event.registerEntityRenderer(VillagerSoldiers.WITCH_MAGE.get(), WitchMageRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.STONE_GOLEM.get(), StoneGolemRenderer::new);
         event.registerEntityRenderer(VillagerSoldiers.TANK.get(), TankRenderer::new);
+        event.registerEntityRenderer(VillagerSoldiers.HOOK_PROJECTILE.get(), HookProjectileRenderer::new);
     }
 
     private static void onLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
