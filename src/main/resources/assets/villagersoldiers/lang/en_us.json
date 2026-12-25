@@ -115,5 +115,8 @@
   "message.villagersoldiers.gate_winch_close": "Gate winch lowered: nearby fortress gates closed",
   "block.villagersoldiers.fortress_lamp": "Fortress Brazier Lamp",
   "block.villagersoldiers.arrow_slit": "Arrow Slit Masonry",
-  "message.villagersoldiers.arrow_slit_health": "Arrow slit durability: %s / %s"
+  "message.villagersoldiers.arrow_slit_health": "Arrow slit durability: %s / %s",
+  "item.villagersoldiers.hook_rod": "Grappling Fishing Rod",
+  "item.villagersoldiers.hook_rod.desc": "Launches an iron hook to pull players or mobs toward you (blockable by shields); melee soldiers use it automatically from their backpack",
+  "entity.villagersoldiers.hook_projectile": "Grappling Hook"
 }

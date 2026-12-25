@@ -72,6 +72,7 @@ public class ClientInit implements ClientModInitializer {
         EntityModelLayerRegistry.registerModelLayer(TankRenderer.LAYER,
                 TankRenderer.TankModel::createBodyLayer);
         EntityRendererRegistry.register(Reg.TANK, TankRenderer::new);
+        EntityRendererRegistry.register(Reg.HOOK_PROJECTILE, HookProjectileRenderer::new);
 
         // Menu screens.
         MenuScreens.register(Reg.SOLDIER_MENU, SoldierScreen::new);

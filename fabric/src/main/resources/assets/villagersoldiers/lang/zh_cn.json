@@ -115,5 +115,8 @@
   "message.villagersoldiers.gate_winch_close": "城门绞盘已放下，附近城门已关闭",
   "block.villagersoldiers.fortress_lamp": "要塞铁艺火盆灯",
   "block.villagersoldiers.arrow_slit": "城防射孔砖",
-  "message.villagersoldiers.arrow_slit_health": "城防射孔砖耐久：%s / %s"
+  "message.villagersoldiers.arrow_slit_health": "城防射孔砖耐久：%s / %s",
+  "item.villagersoldiers.hook_rod": "勾爪钓竿",
+  "item.villagersoldiers.hook_rod.desc": "抛出铁钩将玩家或怪物拉到身边（可被盾牌格挡）；放入近战士兵背包后士兵会自动使用",
+  "entity.villagersoldiers.hook_projectile": "勾爪鱼钩"
 }

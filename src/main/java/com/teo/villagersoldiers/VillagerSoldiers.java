@@ -144,6 +144,11 @@ public class VillagerSoldiers {
             ENTITIES.register("pillager_captain", () -> EntityType.Builder
                     .<PillagerFaction.PillagerCaptain>of(PillagerFaction.PillagerCaptain::new, MobCategory.MONSTER)
                     .sized(0.6f, 1.95f).clientTrackingRange(10).build("pillager_captain"));
+    public static final RegistryObject<EntityType<com.teo.villagersoldiers.entity.HookProjectileEntity>> HOOK_PROJECTILE =
+            ENTITIES.register("hook_projectile", () -> EntityType.Builder
+                    .<com.teo.villagersoldiers.entity.HookProjectileEntity>of(
+                            com.teo.villagersoldiers.entity.HookProjectileEntity::new, MobCategory.MISC)
+                    .sized(0.35f, 0.35f).clientTrackingRange(6).updateInterval(2).build("hook_projectile"));
 
     public static final RegistryObject<Block> SUPPLY_CRATE = BLOCKS.register("supply_crate",
             () -> new SupplyCrateBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(2.0f).sound(SoundType.WOOD)));
@@ -316,6 +321,10 @@ public class VillagerSoldiers {
             () -> new com.teo.villagersoldiers.item.HunterLongbowItem(
                     new Item.Properties().stacksTo(1).durability(576)
                             .rarity(net.minecraft.world.item.Rarity.UNCOMMON)));
+    public static final RegistryObject<Item> HOOK_ROD = ITEMS.register("hook_rod",
+            () -> new com.teo.villagersoldiers.item.HookRodItem(
+                    new Item.Properties().stacksTo(1).durability(128)
+                            .rarity(net.minecraft.world.item.Rarity.UNCOMMON)));
     public static final RegistryObject<Item> HEALER_STAFF = ITEMS.register("healer_staff",
             () -> new com.teo.villagersoldiers.item.HealerStaffItem(
                     new Item.Properties().stacksTo(1)
@@ -355,7 +364,7 @@ public class VillagerSoldiers {
                 out.accept(ZOMBIE_SAPPER_EGG.get()); out.accept(WITCH_MAGE_EGG.get()); out.accept(STONE_GOLEM_EGG.get()); out.accept(TANK_EGG.get());
                 out.accept(UNDEAD_CORE.get());
                 out.accept(XP_CRYSTAL.get()); out.accept(WAR_BANNER.get());
-                out.accept(HUNTER_LONGBOW.get()); out.accept(HEALER_STAFF.get());
+                out.accept(HUNTER_LONGBOW.get()); out.accept(HOOK_ROD.get()); out.accept(HEALER_STAFF.get());
                 out.accept(MAGIC_BOOK.get()); out.accept(GODDESS_MITRE.get());
                 out.accept(GODDESS_ROBE.get()); out.accept(GODDESS_LEGGINGS.get()); out.accept(GODDESS_BOOTS.get());
             }).build());

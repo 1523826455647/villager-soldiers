@@ -156,6 +156,8 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     private int purifyCooldown = 0; // v3.0.1 purification, 600 ticks = 30s, single target
     private int spearShotsLeft = 0;
     private int spearShotTimer = 0;
+    private int hookCooldown = 0;
+    private int hookShowTicks = 0;
     // Player aggression (v2.5.1, revised v2.6): a player who damages a
     // villager or a soldier is besieged by nearby soldiers until that
     // player dies - no timer fade. Creative/spectator players are
@@ -292,6 +294,9 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 inventory.setItem(5, new ItemStack(Items.SHIELD));
                 setArmor(Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.BREAD, 8));
+                if (soldierClass == SoldierClass.SOLDIER && random.nextFloat() < 0.30f) {
+                    inventory.setItem(7, new ItemStack(com.teo.villagersoldiers.VillagerSoldiers.HOOK_ROD.get()));
+                }
             }
             case ARCHER -> {
                 inventory.setItem(0, new ItemStack(
@@ -349,6 +354,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 inventory.setItem(6, new ItemStack(Items.COOKED_BEEF, 20));
                 inventory.setItem(8, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, 3));
                 inventory.setItem(9, new ItemStack(Items.GOLDEN_APPLE, 5));
+                inventory.setItem(10, new ItemStack(com.teo.villagersoldiers.VillagerSoldiers.HOOK_ROD.get()));
             }
             case PRIEST -> {
                 // Magic book + full Goddess's Blessing set (defense 12) + bread
@@ -366,6 +372,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 setArmor(Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.GOLDEN_APPLE, 2));
                 inventory.setItem(7, new ItemStack(Items.COOKED_BEEF, 8));
+                inventory.setItem(8, new ItemStack(com.teo.villagersoldiers.VillagerSoldiers.HOOK_ROD.get()));
             }
         }
         syncEquipment();
@@ -417,6 +424,9 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (eatingTicks > 0 && eatingSlot >= 6 && eatingSlot < INV_SIZE) {
             ItemStack food = inventory.getItem(eatingSlot);
             if (!food.isEmpty() && food.isEdible()) mainHand = food.copyWithCount(1);
+        } else if (hookShowTicks > 0) {
+            int hSlot = findHookRodSlot();
+            if (hSlot >= 0) mainHand = inventory.getItem(hSlot).copyWithCount(1);
         }
         setItemSlot(EquipmentSlot.MAINHAND, mainHand);
         setItemSlot(EquipmentSlot.HEAD, inventory.getItem(1));
@@ -923,6 +933,9 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if (t != null && !alarmExempt && !hostileExempt && (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && t.distanceToSqr(Vec3.atCenterOf(getGuardPos())) > leash * leash) setTarget(null);
         if (t != null && !hostileExempt && (t instanceof Player || t instanceof Villager || t instanceof VillagerSoldierEntity)) setTarget(null);
         if (soldierClass == SoldierClass.KNIGHT) tickKnightSkills();
+        if (hookCooldown > 0) hookCooldown--;
+        if (hookShowTicks > 0 && --hookShowTicks == 0) syncEquipment();
+        if (canUseHookRod()) tickHookRod();
         // barracks (v2.1): auto-bind to a nearby barracks; validate binding
         if (tickCount % 200 == 0 && (getMode() == MODE_GUARD || getMode() == MODE_PATROL)) {
             if (barracksPos != null && !hasValidBarracks()) barracksPos = null;
@@ -955,6 +968,65 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 else if (getTarget() == null) { spawnHorse(); horseCooldown = 600; }
             }
         }
+    }
+
+    private boolean canUseHookRod() {
+        return soldierClass == SoldierClass.SOLDIER
+                || soldierClass == SoldierClass.ELITE
+                || soldierClass == SoldierClass.PATROL
+                || soldierClass == SoldierClass.KNIGHT
+                || soldierClass == SoldierClass.CAVALRY;
+    }
+
+    private int findHookRodSlot() {
+        for (int i = 6; i < INV_SIZE; i++) {
+            if (inventory.getItem(i).getItem() instanceof com.teo.villagersoldiers.item.HookRodItem) return i;
+        }
+        if (inventory.getItem(0).getItem() instanceof com.teo.villagersoldiers.item.HookRodItem) return 0;
+        return -1;
+    }
+
+    private boolean isPriorityHookTarget(LivingEntity target) {
+        if (target instanceof Player) return true;
+        if (Math.abs(target.getY() - navMob().getY()) >= 1.5) return true;
+        return target instanceof net.minecraft.world.entity.monster.AbstractSkeleton
+                || target instanceof net.minecraft.world.entity.monster.Pillager
+                || target instanceof net.minecraft.world.entity.monster.Witch
+                || target instanceof Evoker
+                || target instanceof net.minecraft.world.entity.monster.Phantom
+                || target instanceof net.minecraft.world.entity.monster.Vex
+                || target instanceof net.minecraft.world.entity.monster.Blaze
+                || target instanceof net.minecraft.world.entity.monster.Ghast;
+    }
+
+    private void tickHookRod() {
+        if (hookCooldown > 0 || eatingTicks > 0 || retreating || isBlocking()) return;
+        if (findHookRodSlot() < 0) return;
+        LivingEntity target = getTarget();
+        if (target == null || !target.isAlive()) return;
+        if (target instanceof net.minecraft.world.entity.monster.Creeper) return;
+        if (HookProjectileEntity.isHeavyTarget(target)) return;
+        if (HookProjectileEntity.isPullImmune(target)) return;
+        if (target instanceof Player p && (p.isCreative() || p.isSpectator())) return;
+        double dist = distanceTo(target);
+        double minDist = isPriorityHookTarget(target) ? 5.0 : 6.0;
+        if (dist < minDist || dist > 14.0 || !hasLineOfSight(target)) return;
+
+        HookProjectileEntity hook = new HookProjectileEntity(level(), this);
+        double sx = getX(), sy = getEyeY() - 0.15, sz = getZ();
+        hook.setPos(sx, sy, sz);
+        double dx = target.getX() - sx;
+        double dy = target.getY(0.55) - sy;
+        double dz = target.getZ() - sz;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        hook.shoot(dx, dy + horiz * 0.06, dz, 1.75f, 1.5f);
+        level().addFreshEntity(hook);
+        swing(InteractionHand.MAIN_HAND);
+        level().playSound(null, blockPosition(), SoundEvents.FISHING_BOBBER_THROW,
+                SoundSource.NEUTRAL, 0.9f, 0.9f);
+        hookCooldown = 160; // 8s per soldier
+        hookShowTicks = 12; // visibly hold hook rod for 0.6s
+        syncEquipment();
     }
 
     /** Knight skills: war cry, charge dash, last stand. (Block counter is in hurt().) */
@@ -2331,10 +2403,11 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         @Override public void start() { repathTicks = 0; }
         @Override public void stop() { repathTicks = 0; swapWeapon(false); }
         private void swapWeapon(boolean bow) {
-            if (bow == bowOut) return;
-            bowOut = bow;
+            if (hookShowTicks > 0) return;
             ItemStack held = bow ? inventory.getItem(7) : inventory.getItem(0);
             if (held.isEmpty()) held = new ItemStack(bow ? Items.BOW : Items.IRON_SWORD);
+            if (bow == bowOut && getMainHandItem().is(held.getItem())) return;
+            bowOut = bow;
             setItemSlot(EquipmentSlot.MAINHAND, held);
         }
         @Override public void tick() {
@@ -2412,6 +2485,14 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         inventory.setItem(0, new ItemStack(Items.DIAMOND_SWORD));
         inventory.setItem(5, new ItemStack(Items.SHIELD));
         setArmor(Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS);
+        if (findHookRodSlot() < 0) {
+            for (int b = 6; b < INV_SIZE; b++) {
+                if (inventory.getItem(b).isEmpty()) {
+                    inventory.setItem(b, new ItemStack(com.teo.villagersoldiers.VillagerSoldiers.HOOK_ROD.get()));
+                    break;
+                }
+            }
+        }
         applyLevelStats();
         setHealth(Math.max(1.0f, getMaxHealth() * Math.min(1.0f, healthRatio)));
         syncEquipment();
@@ -2443,6 +2524,14 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 if (inventory.getItem(b).isEmpty()) { inventory.setItem(b, supply); break; }
             }
         }
+        if (findHookRodSlot() < 0) {
+            for (int b = 6; b < INV_SIZE; b++) {
+                if (inventory.getItem(b).isEmpty()) {
+                    inventory.setItem(b, new ItemStack(com.teo.villagersoldiers.VillagerSoldiers.HOOK_ROD.get()));
+                    break;
+                }
+            }
+        }
         applyLevelStats();
         setHealth(Math.max(1.0f, getMaxHealth() * Math.min(1.0f, healthRatio)));
         syncEquipment();
@@ -2468,6 +2557,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         if ((soldierClass == SoldierClass.AMMO_RUNNER || soldierClass == SoldierClass.CROSSBOWMAN)
                 && s.getItem() instanceof ArrowItem) return false;
         if (s.isEmpty()) return false;
+        if (canUseHookRod() && s.getItem() instanceof com.teo.villagersoldiers.item.HookRodItem) return false;
         if (s.is(Items.GOLDEN_APPLE) || s.is(Items.ENCHANTED_GOLDEN_APPLE)) return false;
         return !s.isEdible() || s.is(Items.ROTTEN_FLESH);
     }
