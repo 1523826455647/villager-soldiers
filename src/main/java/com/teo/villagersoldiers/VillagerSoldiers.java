@@ -321,6 +321,10 @@ public class VillagerSoldiers {
             () -> new com.teo.villagersoldiers.item.HunterLongbowItem(
                     new Item.Properties().stacksTo(1).durability(576)
                             .rarity(net.minecraft.world.item.Rarity.UNCOMMON)));
+    public static final RegistryObject<Item> REPEATING_CROSSBOW = ITEMS.register("repeating_crossbow",
+            () -> new com.teo.villagersoldiers.item.RepeatingCrossbowItem(
+                    new Item.Properties().stacksTo(1).durability(465)
+                            .rarity(net.minecraft.world.item.Rarity.UNCOMMON)));
     public static final RegistryObject<Item> HOOK_ROD = ITEMS.register("hook_rod",
             () -> new com.teo.villagersoldiers.item.HookRodItem(
                     new Item.Properties().stacksTo(1).durability(128)
@@ -364,7 +368,7 @@ public class VillagerSoldiers {
                 out.accept(ZOMBIE_SAPPER_EGG.get()); out.accept(WITCH_MAGE_EGG.get()); out.accept(STONE_GOLEM_EGG.get()); out.accept(TANK_EGG.get());
                 out.accept(UNDEAD_CORE.get());
                 out.accept(XP_CRYSTAL.get()); out.accept(WAR_BANNER.get());
-                out.accept(HUNTER_LONGBOW.get()); out.accept(HOOK_ROD.get()); out.accept(HEALER_STAFF.get());
+                out.accept(HUNTER_LONGBOW.get()); out.accept(REPEATING_CROSSBOW.get()); out.accept(HOOK_ROD.get()); out.accept(HEALER_STAFF.get());
                 out.accept(MAGIC_BOOK.get()); out.accept(GODDESS_MITRE.get());
                 out.accept(GODDESS_ROBE.get()); out.accept(GODDESS_LEGGINGS.get()); out.accept(GODDESS_BOOTS.get());
             }).build());
@@ -531,7 +535,7 @@ public class VillagerSoldiers {
         else if (held.is(Items.GOLDEN_APPLE) || held.is(HEALER_STAFF.get())) type = HEALER;
         else if (held.is(Items.COMPASS)) type = PATROL;
         else if (held.is(Items.ARROW)) type = AMMO_RUNNER;
-        else if (held.is(Items.CROSSBOW)) type = CROSSBOWMAN;
+        else if (held.is(Items.CROSSBOW) || held.is(REPEATING_CROSSBOW.get())) type = CROSSBOWMAN;
         else if (held.is(MAGIC_BOOK.get())) type = PRIEST;
         if (type == null) return;
         Player player = event.getEntity();
@@ -542,6 +546,9 @@ public class VillagerSoldiers {
         soldier.finalizeSpawn((net.minecraft.server.level.ServerLevel) event.getLevel(),
                 event.getLevel().getCurrentDifficultyAt(villager.blockPosition()),
                 net.minecraft.world.entity.MobSpawnType.CONVERSION, null, null);
+        if (held.is(REPEATING_CROSSBOW.get())) {
+            soldier.equipRepeatingCrossbow(held.copyWithCount(1));
+        }
         event.getLevel().addFreshEntity(soldier);
         villager.discard();
         if (!player.getAbilities().instabuild) held.shrink(1);

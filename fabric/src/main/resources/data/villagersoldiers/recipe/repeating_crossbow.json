@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IHI",
+    "ICI",
+    " S "
+  ],
+  "key": {
+    "I": { "item": "minecraft:iron_ingot" },
+    "H": { "item": "minecraft:tripwire_hook" },
+    "C": { "item": "minecraft:crossbow" },
+    "S": { "item": "minecraft:chain" }
+  },
+  "result": {
+    "id": "villagersoldiers:repeating_crossbow",
+    "count": 1
+  }
+}

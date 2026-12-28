@@ -30,6 +30,25 @@ public class ClientSetup {
         event.enqueueWork(() -> {
             MenuScreens.register(VillagerSoldiers.SOLDIER_MENU.get(), SoldierScreen::new);
             MenuScreens.register(VillagerSoldiers.ARROW_TOWER_MENU.get(), ArrowTowerScreen::new);
+            net.minecraft.client.renderer.item.ItemProperties.register(
+                    VillagerSoldiers.REPEATING_CROSSBOW.get(),
+                    new ResourceLocation("pull"),
+                    (stack, level, entity, seed) -> {
+                        if (entity == null || com.teo.villagersoldiers.item.RepeatingCrossbowItem.getLoadedAmmo(stack) > 0) return 0.0f;
+                        int charge = com.teo.villagersoldiers.item.RepeatingCrossbowItem.getReloadDuration(stack, entity);
+                        return (float) (stack.getUseDuration() - entity.getUseItemRemainingTicks()) / (float) charge;
+                    });
+            net.minecraft.client.renderer.item.ItemProperties.register(
+                    VillagerSoldiers.REPEATING_CROSSBOW.get(),
+                    new ResourceLocation("pulling"),
+                    (stack, level, entity, seed) ->
+                            entity != null && entity.isUsingItem() && entity.getUseItem() == stack
+                                    && com.teo.villagersoldiers.item.RepeatingCrossbowItem.getLoadedAmmo(stack) == 0 ? 1.0f : 0.0f);
+            net.minecraft.client.renderer.item.ItemProperties.register(
+                    VillagerSoldiers.REPEATING_CROSSBOW.get(),
+                    new ResourceLocation("charged"),
+                    (stack, level, entity, seed) ->
+                            com.teo.villagersoldiers.item.RepeatingCrossbowItem.getLoadedAmmo(stack) > 0 ? 1.0f : 0.0f);
         });
     }
     private static void onRenderers(EntityRenderersEvent.RegisterRenderers event) {

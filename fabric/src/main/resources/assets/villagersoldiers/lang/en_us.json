@@ -118,5 +118,10 @@
   "message.villagersoldiers.arrow_slit_health": "Arrow slit durability: %s / %s",
   "item.villagersoldiers.hook_rod": "Grappling Fishing Rod",
   "item.villagersoldiers.hook_rod.desc": "Launches an iron hook to pull players or mobs toward you (blockable by shields); melee soldiers use it automatically from their backpack",
-  "entity.villagersoldiers.hook_projectile": "Grappling Hook"
+  "entity.villagersoldiers.hook_projectile": "Grappling Hook",
+  "item.villagersoldiers.repeating_crossbow": "Repeating Siege Crossbow",
+  "item.villagersoldiers.repeating_crossbow.desc": "3-bolt magazine siege crossbow (Piercing II / shield-piercing): steady 3-round burst; crossbowmen auto-fire bursts",
+  "item.villagersoldiers.repeating_crossbow.ammo": "Magazine: %s / %s",
+  "message.villagersoldiers.repeating_crossbow_loaded": "Repeating Crossbow loaded (%s / %s)",
+  "message.villagersoldiers.repeating_crossbow_ammo": "Repeating Crossbow ammo: %s / %s"
 }
