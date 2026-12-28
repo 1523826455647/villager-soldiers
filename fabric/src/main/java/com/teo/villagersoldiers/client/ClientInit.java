@@ -84,6 +84,26 @@ public class ClientInit implements ClientModInitializer {
         BlockRenderLayerMap.INSTANCE.putBlock(Reg.CHEVAL, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(Reg.IRON_CHEVAL, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(Reg.DIAMOND_CHEVAL, RenderType.cutout());
+
+        net.minecraft.client.renderer.item.ItemProperties.register(
+                Reg.REPEATING_CROSSBOW,
+                ResourceLocation.withDefaultNamespace("pull"),
+                (stack, level, entity, seed) -> {
+                    if (entity == null || com.teo.villagersoldiers.item.RepeatingCrossbowItem.getLoadedAmmo(stack) > 0) return 0.0f;
+                    int charge = com.teo.villagersoldiers.item.RepeatingCrossbowItem.getReloadDuration(stack, entity);
+                    return (float) (stack.getUseDuration(entity) - entity.getUseItemRemainingTicks()) / (float) charge;
+                });
+        net.minecraft.client.renderer.item.ItemProperties.register(
+                Reg.REPEATING_CROSSBOW,
+                ResourceLocation.withDefaultNamespace("pulling"),
+                (stack, level, entity, seed) ->
+                        entity != null && entity.isUsingItem() && entity.getUseItem() == stack
+                                && com.teo.villagersoldiers.item.RepeatingCrossbowItem.getLoadedAmmo(stack) == 0 ? 1.0f : 0.0f);
+        net.minecraft.client.renderer.item.ItemProperties.register(
+                Reg.REPEATING_CROSSBOW,
+                ResourceLocation.withDefaultNamespace("charged"),
+                (stack, level, entity, seed) ->
+                        com.teo.villagersoldiers.item.RepeatingCrossbowItem.getLoadedAmmo(stack) > 0 ? 1.0f : 0.0f);
     }
 
     private static ResourceLocation tex(String name) {

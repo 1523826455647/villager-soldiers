@@ -246,6 +246,19 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             entityData.set(DATA_LEVEL, lvl);
             applyLevelStats();
             heal((float) soldierClass.healthPerLevel * 2);
+            if (lvl >= 5 && soldierClass == SoldierClass.CROSSBOWMAN && !hasRepeatingCrossbow()
+                    && inventory.getItem(0).is(Items.CROSSBOW)) {
+                inventory.setItem(0, new ItemStack(com.teo.villagersoldiers.VillagerSoldiers.REPEATING_CROSSBOW.get()));
+                if (carriedArrows() < 96) {
+                    for (int b = 6; b < INV_SIZE; b++) {
+                        if (inventory.getItem(b).isEmpty()) {
+                            inventory.setItem(b, new ItemStack(Items.ARROW, 64));
+                            break;
+                        }
+                    }
+                }
+                syncEquipment();
+            }
             if (level() instanceof ServerLevel sl) {
                 sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 1.8, getZ(), 30, 0.5, 0.5, 0.5, 0.1);
                 sl.playSound(null, blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.NEUTRAL, 0.8f, 1.2f);
@@ -312,13 +325,19 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 inventory.setItem(7, new ItemStack(Items.BREAD, 8));
             }
             case CROSSBOWMAN -> {
-                // Piercing I crossbow, full chainmail, NO shield in offhand (explicit)
-                inventory.setItem(0, enchanted(Items.CROSSBOW,
-                        net.minecraft.world.item.enchantment.Enchantments.PIERCING, 1, null, 0));
+                // Scheme B: 40% repeating siege crossbow (128 arrows), 60% Piercing I crossbow (64 arrows), NO shield
+                if (random.nextFloat() < 0.40f) {
+                    inventory.setItem(0, new ItemStack(com.teo.villagersoldiers.VillagerSoldiers.REPEATING_CROSSBOW.get()));
+                    inventory.setItem(7, new ItemStack(Items.ARROW, 64));
+                    inventory.setItem(8, new ItemStack(Items.ARROW, 64));
+                } else {
+                    inventory.setItem(0, enchanted(Items.CROSSBOW,
+                            net.minecraft.world.item.enchantment.Enchantments.PIERCING, 1, null, 0));
+                    inventory.setItem(7, new ItemStack(Items.ARROW, 64));
+                }
                 inventory.setItem(5, ItemStack.EMPTY);
                 setArmor(Items.CHAINMAIL_HELMET, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, Items.CHAINMAIL_BOOTS);
                 inventory.setItem(6, new ItemStack(Items.BREAD, 8));
-                inventory.setItem(7, new ItemStack(Items.ARROW, 64));
             }
             case AMMO_RUNNER -> {
                 setArmor(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
@@ -2285,14 +2304,40 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     }
 
 
+    public boolean hasRepeatingCrossbow() {
+        return getMainHandItem().getItem() instanceof com.teo.villagersoldiers.item.RepeatingCrossbowItem
+                || inventory.getItem(0).getItem() instanceof com.teo.villagersoldiers.item.RepeatingCrossbowItem;
+    }
+
+    public void equipRepeatingCrossbow(ItemStack weapon) {
+        ItemStack stack = weapon.isEmpty()
+                ? new ItemStack(com.teo.villagersoldiers.VillagerSoldiers.REPEATING_CROSSBOW.get())
+                : weapon;
+        inventory.setItem(0, stack);
+        inventory.setItem(5, ItemStack.EMPTY);
+        int need = 128 - carriedArrows();
+        while (need > 0) {
+            int chunk = Math.min(64, need);
+            int moved = mergeIntoBackpack(new ItemStack(Items.ARROW, chunk), chunk);
+            if (moved <= 0) break;
+            need -= moved;
+        }
+        syncEquipment();
+    }
+
+    private int crossbowMinArrows() { return hasRepeatingCrossbow() ? 24 : 16; }
+    private int crossbowMaxArrows() { return hasRepeatingCrossbow() ? 128 : 64; }
+
     /**
-     * Crossbowman (v2.4.1): 3s reload, ~12 damage bolt that pierces shields
-     * (blocking only halves it, same VSPierce mechanism as skeleton
-     * crossbowmen), range 32, prioritizes shootable highest-health enemy in range.
+     * Crossbowman (v2.4.1): vanilla crossbow fires ~12 damage shield-piercing
+     * bolt (3s reload). Repeating siege crossbow fires a steady 3-round burst
+     * (11-tick spacing, 75-tick reload, Piercing II, ~6 damage/bolt).
      * Consumes backpack arrows.
      */
     class CrossbowGoal extends Goal {
         private int reloadTicks = 0;
+        private int burstLeft = 0;
+        private int burstDelay = 0;
         private int repathTicks = 0;
         CrossbowGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
         @Override public boolean requiresUpdateEveryTick() { return true; }
@@ -2302,7 +2347,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             return pickTarget() != null;
         }
         @Override public void start() { repathTicks = 0; }
-        @Override public void stop() { repathTicks = 0; }
+        @Override public void stop() { repathTicks = 0; burstDelay = 0; }
         private LivingEntity pickTarget() {
             LivingEntity cur = getTarget();
             if (cur instanceof Player hp && isHostileTo(hp) && hp.isAlive()) return hp;
@@ -2330,6 +2375,37 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 }
             }
             return false;
+        }
+        private void fireCrossbowBolt(LivingEntity t, Vec3 shotOrigin, boolean repeating, boolean finalBurstShot) {
+            Arrow bolt = new Arrow(level(), VillagerSoldierEntity.this);
+            bolt.setPos(shotOrigin.x, shotOrigin.y, shotOrigin.z);
+            double dx = t.getX() - shotOrigin.x, dy = t.getY(0.6) - shotOrigin.y, dz = t.getZ() - shotOrigin.z;
+            double horiz = Math.sqrt(dx * dx + dz * dz);
+            int lvl = getLevel();
+            if (repeating) {
+                double aimDy = (horiz < 1.5 && dy < -1.0) ? dy : dy + horiz * 0.05;
+                bolt.shoot(dx, aimDy, dz, 2.5f, 1.2f);
+                double dmg = 6.0 + (lvl - 1) * 0.45;
+                bolt.setBaseDamage(dmg / 2.5);
+                bolt.setCritArrow(true);
+                bolt.setPierceLevel((byte) 2);
+                bolt.getPersistentData().putBoolean("VSPierce", true);
+                bolt.getPersistentData().putFloat("VSPierceDamage", (float) dmg);
+                level().addFreshEntity(bolt);
+                level().playSound(null, blockPosition(), SoundEvents.CROSSBOW_SHOOT, SoundSource.NEUTRAL, 1.0f,
+                        finalBurstShot ? 0.90f : 1.15f);
+            } else {
+                double aimDy = (horiz < 1.5 && dy < -1.0) ? dy : dy + horiz * 0.08;
+                bolt.shoot(dx, aimDy, dz, 2.0f, 1.5f);
+                double dmg = 12.0 + (lvl - 1) * soldierClass.powerPerLevel;
+                bolt.setBaseDamage(dmg / 2.0);
+                bolt.setCritArrow(true);
+                bolt.setPierceLevel((byte) 1);
+                bolt.getPersistentData().putBoolean("VSPierce", true);
+                bolt.getPersistentData().putFloat("VSPierceDamage", (float) dmg);
+                level().addFreshEntity(bolt);
+                level().playSound(null, blockPosition(), SoundEvents.CROSSBOW_SHOOT, SoundSource.NEUTRAL, 1.0f, 1.0f);
+            }
         }
         @Override public void tick() {
             LivingEntity t = pickTarget();
@@ -2367,23 +2443,37 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
                 getNavigation().stop();
                 repathTicks = 0;
             }
-            if (reloadTicks > 0) reloadTicks--;
-            if (dist <= 32 && reloadTicks <= 0 && canShoot && consumeArrow()) {
-                Arrow bolt = new Arrow(level(), VillagerSoldierEntity.this);
-                bolt.setPos(shotOrigin.x, shotOrigin.y, shotOrigin.z);
-                double dx = t.getX() - shotOrigin.x, dy = t.getY(0.6) - shotOrigin.y, dz = t.getZ() - shotOrigin.z;
-                double horiz = Math.sqrt(dx * dx + dz * dz);
-                double aimDy = (horiz < 1.5 && dy < -1.0) ? dy : dy + horiz * 0.08;
-                bolt.shoot(dx, aimDy, dz, 2.0f, 1.5f);
-                double dmg = 12.0 + (getLevel() - 1) * soldierClass.powerPerLevel;
-                bolt.setBaseDamage(dmg / 2.0);
-                bolt.setCritArrow(true);
-                bolt.setPierceLevel((byte) 1);
-                bolt.getPersistentData().putBoolean("VSPierce", true);
-                bolt.getPersistentData().putFloat("VSPierceDamage", (float) dmg);
-                level().addFreshEntity(bolt);
-                level().playSound(null, blockPosition(), SoundEvents.CROSSBOW_SHOOT, SoundSource.NEUTRAL, 1.0f, 1.0f);
-                reloadTicks = 60;
+            boolean repeating = hasRepeatingCrossbow();
+            if (!repeating) {
+                burstLeft = 0;
+                burstDelay = 0;
+                if (reloadTicks > 0) reloadTicks--;
+                if (dist <= 32 && reloadTicks <= 0 && canShoot && consumeArrow()) {
+                    fireCrossbowBolt(t, shotOrigin, false, true);
+                    reloadTicks = 60;
+                }
+            } else if (burstLeft > 0) {
+                if (burstDelay > 0) burstDelay--;
+                else if (dist <= 32 && canShoot) {
+                    if (consumeArrow()) {
+                        boolean last = (burstLeft == 1);
+                        fireCrossbowBolt(t, shotOrigin, true, last);
+                        burstLeft--;
+                        if (burstLeft > 0) burstDelay = 11;
+                        else reloadTicks = 75;
+                    } else {
+                        burstLeft = 0;
+                        burstDelay = 0;
+                        reloadTicks = 75;
+                    }
+                }
+            } else {
+                if (reloadTicks > 0) reloadTicks--;
+                if (dist <= 32 && reloadTicks <= 0 && canShoot && consumeArrow()) {
+                    fireCrossbowBolt(t, shotOrigin, true, false);
+                    burstLeft = 2;
+                    burstDelay = 11;
+                }
             }
         }
     }
@@ -2914,7 +3004,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
 
     private boolean needsSupply() {
         if (ordinaryFoodCount() < 2) return true;
-        if (soldierClass == SoldierClass.CROSSBOWMAN && carriedArrows() < 16) return true;
+        if (soldierClass == SoldierClass.CROSSBOWMAN && carriedArrows() < crossbowMinArrows()) return true;
         for (int slot = 1; slot <= 4; slot++) {
             if (slot == 1 && !wearsHelmet()) continue;
             if (inventory.getItem(slot).isEmpty()) return true;
@@ -2929,7 +3019,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
 
     private boolean crateHasUseful(SupplyCrateBlockEntity crate) {
         boolean needFood = ordinaryFoodCount() < 2;
-        boolean needArrows = soldierClass == SoldierClass.CROSSBOWMAN && carriedArrows() < 16;
+        boolean needArrows = soldierClass == SoldierClass.CROSSBOWMAN && carriedArrows() < crossbowMinArrows();
         for (int i = 0; i < crate.getContainerSize(); i++) {
             ItemStack s = crate.getItem(i);
             if (s.isEmpty()) continue;
@@ -2987,12 +3077,13 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             int moved = mergeIntoBackpack(s, Math.min(8 - ordinaryFoodCount(), s.getCount()));
             if (moved > 0) crate.removeItem(i, moved);
         }
-        // crossbowman: top arrows up to 64
+        // crossbowman: top arrows up to 64 (or 128 with repeating crossbow)
         if (soldierClass == SoldierClass.CROSSBOWMAN) {
-            for (int i = 0; i < crate.getContainerSize() && carriedArrows() < 64; i++) {
+            int maxArrows = crossbowMaxArrows();
+            for (int i = 0; i < crate.getContainerSize() && carriedArrows() < maxArrows; i++) {
                 ItemStack s = crate.getItem(i);
                 if (!(s.getItem() instanceof ArrowItem)) continue;
-                int moved = mergeIntoBackpack(s, Math.min(64 - carriedArrows(), s.getCount()));
+                int moved = mergeIntoBackpack(s, Math.min(maxArrows - carriedArrows(), s.getCount()));
                 if (moved > 0) crate.removeItem(i, moved);
             }
         }

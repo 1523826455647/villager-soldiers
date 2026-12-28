@@ -229,9 +229,10 @@ public final class VillageLifeHandler {
             int amount = level >= 5 ? 3 : level >= 3 ? 2 : 1;    // 8-24 bread/day
             out.add(new ItemStack(Items.BREAD, amount));
         } else if (prof == VillagerProfession.WEAPONSMITH) {
-            // v2.7: special weapons join the rotation (longbow, then staff)
-            if (cycle % 8 == 7) out.add(new ItemStack(com.teo.villagersoldiers.Reg.HEALER_STAFF));
-            else if (cycle % 8 == 3) out.add(new ItemStack(com.teo.villagersoldiers.Reg.HUNTER_LONGBOW));
+            // v2.7: special weapons join the rotation (longbow, repeating crossbow, staff)
+            if (cycle % 12 == 11) out.add(new ItemStack(com.teo.villagersoldiers.Reg.HEALER_STAFF));
+            else if (cycle % 12 == 7) out.add(new ItemStack(com.teo.villagersoldiers.Reg.REPEATING_CROSSBOW));
+            else if (cycle % 12 == 3) out.add(new ItemStack(com.teo.villagersoldiers.Reg.HUNTER_LONGBOW));
             else if (cycle % 4 == 3) out.add(new ItemStack(Items.IRON_SWORD)); // ~1 sword/day
             else out.add(new ItemStack(Items.ARROW, 4 + 2 * level));      // arrows otherwise
         } else if (prof == VillagerProfession.TOOLSMITH) {

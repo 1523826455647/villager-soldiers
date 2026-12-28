@@ -278,6 +278,8 @@ public final class Reg {
     // Special villager weapons (v2.7)
     public static final Item HUNTER_LONGBOW = new HunterLongbowItem(
             new Item.Properties().stacksTo(1).durability(576).rarity(Rarity.UNCOMMON));
+    public static final Item REPEATING_CROSSBOW = new com.teo.villagersoldiers.item.RepeatingCrossbowItem(
+            new Item.Properties().stacksTo(1).durability(465).rarity(Rarity.UNCOMMON));
     public static final Item HOOK_ROD = new com.teo.villagersoldiers.item.HookRodItem(
             new Item.Properties().stacksTo(1).durability(128).rarity(Rarity.UNCOMMON));
     public static final Item HEALER_STAFF = new HealerStaffItem(
@@ -455,6 +457,7 @@ public final class Reg {
         reg(BuiltInRegistries.ITEM, "xp_crystal", XP_CRYSTAL);
         reg(BuiltInRegistries.ITEM, "war_banner", WAR_BANNER);
         reg(BuiltInRegistries.ITEM, "hunter_longbow", HUNTER_LONGBOW);
+        reg(BuiltInRegistries.ITEM, "repeating_crossbow", REPEATING_CROSSBOW);
         reg(BuiltInRegistries.ITEM, "hook_rod", HOOK_ROD);
         reg(BuiltInRegistries.ITEM, "healer_staff", HEALER_STAFF);
         reg(BuiltInRegistries.ITEM, "magic_book", MAGIC_BOOK);
@@ -544,6 +547,7 @@ public final class Reg {
                     output.accept(XP_CRYSTAL);
                     output.accept(WAR_BANNER);
                     output.accept(HUNTER_LONGBOW);
+                    output.accept(REPEATING_CROSSBOW);
                     output.accept(HOOK_ROD);
                     output.accept(HEALER_STAFF);
                     output.accept(MAGIC_BOOK);

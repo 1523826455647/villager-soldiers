@@ -255,6 +255,9 @@ public final class ModEvents {
         soldier.setOwnerUuid(player.getUUID());
         soldier.finalizeSpawn(sl, sl.getCurrentDifficultyAt(villager.blockPosition()),
                 MobSpawnType.CONVERSION, null);
+        if (held.is(Reg.REPEATING_CROSSBOW)) {
+            soldier.equipRepeatingCrossbow(held.copyWithCount(1));
+        }
         soldier.setGuardPos(villager.blockPosition());
         sl.addFreshEntity(soldier);
         villager.discard();
@@ -274,7 +277,7 @@ public final class ModEvents {
         if (held.is(Items.GOLDEN_APPLE) || held.is(Reg.HEALER_STAFF)) return Reg.HEALER;
         if (held.is(Items.COMPASS)) return Reg.PATROL;
         if (held.is(Items.ARROW)) return Reg.AMMO_RUNNER;
-        if (held.is(Items.CROSSBOW)) return Reg.CROSSBOWMAN;
+        if (held.is(Items.CROSSBOW) || held.is(Reg.REPEATING_CROSSBOW)) return Reg.CROSSBOWMAN;
         if (held.is(Reg.MAGIC_BOOK)) return Reg.PRIEST;
         return null;
     }
