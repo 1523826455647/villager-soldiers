@@ -89,12 +89,18 @@ public final class UndeadLegion {
 
     /** Shared targeting: soldiers first, then villagers, then players, within 64 blocks. */
     static void retarget(Mob mob) {
+        retarget(mob, 64.0);
+    }
+
+    /** Range-aware retarget; non-persistent natural spawns enforce a 16-block Y guard so caves ignore surface towns. */
+    static void retarget(Mob mob, double range) {
         if (mob.level().isClientSide || mob.tickCount % 20 != 0) return;
+        boolean guardY = !mob.isPersistenceRequired();
         LivingEntity cur = mob.getTarget();
         // Stone golems hunt tanks first (tank weakness, v2.9).
         if (mob instanceof StoneGolem) {
             List<TankEntity> tanks = mob.level().getEntitiesOfClass(TankEntity.class,
-                    mob.getBoundingBox().inflate(64), LivingEntity::isAlive);
+                    mob.getBoundingBox().inflate(range), LivingEntity::isAlive);
             if (!tanks.isEmpty()) {
                 tanks.sort(Comparator.comparingDouble(mob::distanceToSqr));
                 mob.setTarget(tanks.get(0));
@@ -102,7 +108,8 @@ public final class UndeadLegion {
             }
         }
         List<VillagerSoldierEntity> soldiers = mob.level().getEntitiesOfClass(VillagerSoldierEntity.class,
-                mob.getBoundingBox().inflate(64), LivingEntity::isAlive);
+                mob.getBoundingBox().inflate(range),
+                s -> s.isAlive() && (!guardY || Math.abs(s.getY() - mob.getY()) <= 16.0));
         soldiers.sort(Comparator.comparingDouble(mob::distanceToSqr));
         if (!soldiers.isEmpty()) {
             if (cur == null || !cur.isAlive() || !(cur instanceof VillagerSoldierEntity)
@@ -113,14 +120,18 @@ public final class UndeadLegion {
         }
         if (cur != null && cur.isAlive()) return;
         List<Villager> villagers = mob.level().getEntitiesOfClass(Villager.class,
-                mob.getBoundingBox().inflate(64), LivingEntity::isAlive);
+                mob.getBoundingBox().inflate(range),
+                v -> v.isAlive() && (!guardY || Math.abs(v.getY() - mob.getY()) <= 16.0));
         if (!villagers.isEmpty()) {
             villagers.sort(Comparator.comparingDouble(mob::distanceToSqr));
             mob.setTarget(villagers.get(0));
             return;
         }
-        Player p = mob.level().getNearestPlayer(mob, 64);
-        if (p != null && !p.isCreative() && !p.isSpectator()) mob.setTarget(p);
+        Player p = mob.level().getNearestPlayer(mob, range);
+        if (p != null && !p.isCreative() && !p.isSpectator()
+                && (!guardY || Math.abs(p.getY() - mob.getY()) <= 16.0)) {
+            mob.setTarget(p);
+        }
     }
 
     /** MobType is gone in 1.21; undead ally = undead-tagged or one of ours. */
@@ -128,6 +139,34 @@ public final class UndeadLegion {
         return m instanceof Zombie || m instanceof AbstractSkeleton
                 || m instanceof WitchPriest
                 || m.getType().is(EntityTypeTags.UNDEAD);
+    }
+
+    static boolean isFriendlyUndead(LivingEntity e) {
+        return e.getType().is(EntityTypeTags.UNDEAD)
+                || e instanceof Zombie
+                || e instanceof AbstractSkeleton
+                || e instanceof WitchPriest
+                || e instanceof WitchMage
+                || e instanceof StoneGolem;
+    }
+
+    static boolean isNonUndeadEnemy(LivingEntity e, Mob self) {
+        if (e == self || !e.isAlive() || isFriendlyUndead(e)) return false;
+        if (e instanceof Player p && (p.isCreative() || p.isSpectator())) return false;
+        return true;
+    }
+
+    /** Natural Overworld spawn predicate for the 10 new zombie variants. */
+    public static boolean checkZombieVariantSpawnRules(
+            EntityType<? extends net.minecraft.world.entity.monster.Monster> type,
+            ServerLevelAccessor level, MobSpawnType reason, BlockPos pos,
+            net.minecraft.util.RandomSource rng) {
+        var biome = level.getBiome(pos);
+        if (biome.is(net.minecraft.world.level.biome.Biomes.MUSHROOM_FIELDS)
+                || biome.is(net.minecraft.world.level.biome.Biomes.DEEP_DARK)) {
+            return false;
+        }
+        return net.minecraft.world.entity.monster.Monster.checkMonsterSpawnRules(type, level, reason, pos, rng);
     }
 
     static ItemStack worn(Item item, double wear) {
@@ -1586,6 +1625,903 @@ public final class UndeadLegion {
             horseSpawned = tag.getBoolean("VSHorseSpawned");
             priestSummoned = tag.getBoolean("VSPriestSummoned");
             phase = Math.max(1, tag.getInt("VSPhase"));
+        }
+    }
+
+    // ---------------- Zombie Shieldbearer ----------------
+    public static class ZombieShieldbearer extends Zombie {
+        private int shieldDisabledTicks = 0;
+        private int bashCooldown = 80;
+
+        public ZombieShieldbearer(EntityType<? extends ZombieShieldbearer> type, Level level) {
+            super(type, level);
+            setItemSlot(EquipmentSlot.MAINHAND, worn(Items.IRON_AXE, 0.25));
+            setItemSlot(EquipmentSlot.OFFHAND, worn(Items.SHIELD, 0.15));
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 36.0)
+                    .add(Attributes.ATTACK_DAMAGE, 4.5)
+                    .add(Attributes.MOVEMENT_SPEED, 0.22)
+                    .add(Attributes.ARMOR, 8.0)
+                    .add(Attributes.KNOCKBACK_RESISTANCE, 0.65)
+                    .add(Attributes.FOLLOW_RANGE, 40.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Override
+        protected boolean isSunSensitive() { return false; }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        private boolean isFrontal(DamageSource source) {
+            Vec3 srcPos = source.getSourcePosition();
+            if (srcPos == null && source.getDirectEntity() != null) srcPos = source.getDirectEntity().position();
+            if (srcPos == null) return false;
+            Vec3 look = getViewVector(1.0f);
+            Vec3 flatLook = new Vec3(look.x, 0, look.z);
+            Vec3 flatTo = new Vec3(srcPos.x - getX(), 0, srcPos.z - getZ());
+            if (flatLook.lengthSqr() < 1e-4 || flatTo.lengthSqr() < 1e-4) return false;
+            return flatLook.normalize().dot(flatTo.normalize()) > 0.0;
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float amount) {
+            if (!level().isClientSide && shieldDisabledTicks <= 0 && isFrontal(source)) {
+                if (source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow) {
+                    boolean piercing = arrow.getPierceLevel() > 0 || arrow.getTags().contains("vs_pierce");
+                    if (piercing) {
+                        stopUsingItem();
+                        shieldDisabledTicks = 40;
+                        playSound(SoundEvents.SHIELD_BREAK, 1.0f, 0.9f);
+                        return super.hurt(source, amount * 0.70f);
+                    } else {
+                        boolean wasUsing = isUsingItem();
+                        if (wasUsing) stopUsingItem();
+                        playSound(SoundEvents.SHIELD_BLOCK, 1.0f, 0.85f);
+                        boolean res = super.hurt(source, amount * 0.30f);
+                        if (wasUsing && isAlive()) startUsingItem(InteractionHand.OFF_HAND);
+                        return res;
+                    }
+                }
+                if (source.getDirectEntity() instanceof LivingEntity atk
+                        && atk.getMainHandItem().getItem() instanceof net.minecraft.world.item.AxeItem) {
+                    stopUsingItem();
+                    shieldDisabledTicks = 80;
+                    playSound(SoundEvents.SHIELD_BREAK, 1.0f, 0.85f);
+                }
+            }
+            return super.hurt(source, amount);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this, isPersistenceRequired() ? 64.0 : 28.0);
+            if (level().isClientSide) return;
+            if (shieldDisabledTicks > 0) {
+                shieldDisabledTicks--;
+                if (isUsingItem()) stopUsingItem();
+            }
+            if (bashCooldown > 0) bashCooldown--;
+            LivingEntity t = getTarget();
+            if (t != null && t.isAlive()) {
+                double dist = distanceTo(t);
+                if (shieldDisabledTicks <= 0 && dist > 2.8 && !swinging) {
+                    if (!isUsingItem()) startUsingItem(InteractionHand.OFF_HAND);
+                } else if (isUsingItem() && (dist <= 2.8 || swinging)) {
+                    stopUsingItem();
+                }
+                if (shieldDisabledTicks <= 0 && dist < 2.8 && bashCooldown <= 0) {
+                    bashCooldown = 120;
+                    t.hurt(damageSources().mobAttack(this), 3.0f);
+                    Vec3 push = t.position().subtract(position());
+                    push = new Vec3(push.x, 0, push.z);
+                    if (push.lengthSqr() > 1e-4) {
+                        push = push.normalize().scale(0.85);
+                        t.setDeltaMovement(t.getDeltaMovement().add(push.x, 0.3, push.z));
+                    }
+                    t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 0));
+                    playSound(SoundEvents.SHIELD_BLOCK, 1.0f, 0.75f);
+                }
+            } else if (isUsingItem()) {
+                stopUsingItem();
+            }
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            if (random.nextFloat() < 0.50f) spawnAtLocation(Items.ROTTEN_FLESH);
+            if (random.nextFloat() < 0.35f) spawnAtLocation(Items.IRON_INGOT);
+        }
+    }
+
+    // ---------------- Zombie Plaguebearer ----------------
+    public static class ZombiePlaguebearer extends Zombie {
+        public ZombiePlaguebearer(EntityType<? extends ZombiePlaguebearer> type, Level level) {
+            super(type, level);
+            setItemSlot(EquipmentSlot.MAINHAND, worn(Items.BONE, 0.0));
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 28.0)
+                    .add(Attributes.ATTACK_DAMAGE, 3.5)
+                    .add(Attributes.MOVEMENT_SPEED, 0.23)
+                    .add(Attributes.ARMOR, 3.0)
+                    .add(Attributes.FOLLOW_RANGE, 40.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this, isPersistenceRequired() ? 64.0 : 28.0);
+            if (!level().isClientSide && tickCount % 12 == 0 && level() instanceof ServerLevel sl) {
+                sl.sendParticles(ParticleTypes.SNEEZE, getX(), getY() + 1.1, getZ(), 2, 0.3, 0.4, 0.3, 0.02);
+            }
+        }
+
+        @Override
+        public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+            boolean ok = super.doHurtTarget(target);
+            if (ok && target instanceof LivingEntity le) {
+                le.addEffect(new MobEffectInstance(MobEffects.POISON, 60, 0));
+                le.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 60, 0));
+            }
+            return ok;
+        }
+
+        @Override
+        public void die(DamageSource cause) {
+            if (!level().isClientSide && level() instanceof ServerLevel sl) {
+                net.minecraft.world.entity.AreaEffectCloud cloud =
+                        new net.minecraft.world.entity.AreaEffectCloud(sl, getX(), getY() + 0.35, getZ());
+                cloud.setOwner(this);
+                cloud.setRadius(3.2f);
+                cloud.setDuration(120);
+                cloud.setWaitTime(5);
+                cloud.setPotionContents(new PotionContents(Potions.POISON));
+                sl.addFreshEntity(cloud);
+                sl.sendParticles(ParticleTypes.SNEEZE, getX(), getY() + 0.9, getZ(), 18, 0.8, 0.5, 0.8, 0.04);
+                playSound(SoundEvents.SLIME_SQUISH, 1.0f, 0.7f);
+            }
+            super.die(cause);
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            if (random.nextFloat() < 0.60f) spawnAtLocation(Items.ROTTEN_FLESH);
+            if (random.nextFloat() < 0.35f) {
+                spawnAtLocation(random.nextBoolean() ? Items.SPIDER_EYE : Items.POISONOUS_POTATO);
+            }
+        }
+    }
+
+    // ---------------- Zombie Sprinter ----------------
+    public static class ZombieSprinter extends Zombie {
+        private int pounceCooldown = 60;
+        private int pounceWindow = 0;
+
+        public ZombieSprinter(EntityType<? extends ZombieSprinter> type, Level level) {
+            super(type, level);
+            setItemSlot(EquipmentSlot.MAINHAND, worn(Items.STONE_SWORD, 0.2));
+            setItemSlot(EquipmentSlot.OFFHAND, worn(Items.STONE_SWORD, 0.4));
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 18.0)
+                    .add(Attributes.ATTACK_DAMAGE, 4.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.35)
+                    .add(Attributes.ARMOR, 1.0)
+                    .add(Attributes.FOLLOW_RANGE, 44.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        private void pickBacklineTarget() {
+            if (tickCount % 20 != 0) return;
+            double range = isPersistenceRequired() ? 40.0 : 24.0;
+            boolean guardY = !isPersistenceRequired();
+            List<VillagerSoldierEntity> soldiers = level().getEntitiesOfClass(
+                    VillagerSoldierEntity.class, getBoundingBox().inflate(range),
+                    s -> s.isAlive() && (!guardY || Math.abs(s.getY() - getY()) <= 16.0));
+            soldiers.sort(Comparator.comparingDouble(this::distanceToSqr));
+            for (VillagerSoldierEntity s : soldiers) {
+                SoldierClass c = s.soldierClass();
+                if (c == SoldierClass.ARCHER || c == SoldierClass.CROSSBOWMAN
+                        || c == SoldierClass.HEALER || c == SoldierClass.PRIEST
+                        || s.getHealth() < s.getMaxHealth() * 0.6f) {
+                    setTarget(s);
+                    return;
+                }
+            }
+            retarget(this, isPersistenceRequired() ? 64.0 : 28.0);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            if (level().isClientSide) return;
+            pickBacklineTarget();
+            if (pounceCooldown > 0) pounceCooldown--;
+            if (pounceWindow > 0) pounceWindow--;
+            LivingEntity t = getTarget();
+            if (t != null && t.isAlive() && onGround() && pounceCooldown <= 0) {
+                double dist = distanceTo(t);
+                if (dist >= 5.0 && dist <= 12.0 && getSensing().hasLineOfSight(t)) {
+                    Vec3 dir = new Vec3(t.getX() - getX(), 0, t.getZ() - getZ());
+                    if (dir.lengthSqr() > 1e-4) {
+                        dir = dir.normalize().scale(0.95);
+                        setDeltaMovement(dir.x, 0.42, dir.z);
+                        pounceWindow = 16;
+                        pounceCooldown = 120;
+                        playSound(SoundEvents.ZOMBIE_AMBIENT, 1.0f, 1.55f);
+                        if (level() instanceof ServerLevel sl) {
+                            sl.sendParticles(ParticleTypes.POOF, getX(), getY() + 0.2, getZ(), 6, 0.25, 0.1, 0.25, 0.04);
+                            sl.sendParticles(ParticleTypes.DAMAGE_INDICATOR, getX(), getY() + 1.0, getZ(), 2, 0.2, 0.2, 0.2, 0.02);
+                        }
+                    }
+                }
+            }
+        }
+
+        @Override
+        public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+            if (pounceWindow > 0) {
+                pounceWindow = 0;
+                var attr = getAttribute(Attributes.ATTACK_DAMAGE);
+                if (attr != null) {
+                    double base = attr.getBaseValue();
+                    try {
+                        attr.setBaseValue(base + 2.5);
+                        return super.doHurtTarget(target);
+                    } finally {
+                        attr.setBaseValue(base);
+                    }
+                }
+            }
+            return super.doHurtTarget(target);
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            if (random.nextFloat() < 0.50f) spawnAtLocation(Items.ROTTEN_FLESH);
+            if (random.nextFloat() < 0.25f) spawnAtLocation(Items.LEATHER);
+        }
+    }
+
+    // ---------------- Zombie Juggernaut ----------------
+    public static class ZombieJuggernaut extends Zombie {
+        private int smashCooldown = 30;
+        private int slamCooldown = 100;
+        private int slamTelegraph = 0;
+
+        public ZombieJuggernaut(EntityType<? extends ZombieJuggernaut> type, Level level) {
+            super(type, level);
+            setItemSlot(EquipmentSlot.MAINHAND, worn(Items.NETHERITE_AXE, 0.15));
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 90.0)
+                    .add(Attributes.ATTACK_DAMAGE, 9.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.20)
+                    .add(Attributes.ARMOR, 12.0)
+                    .add(Attributes.ARMOR_TOUGHNESS, 4.0)
+                    .add(Attributes.KNOCKBACK_RESISTANCE, 0.85)
+                    .add(Attributes.FOLLOW_RANGE, 48.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Override
+        protected boolean isSunSensitive() { return false; }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this, isPersistenceRequired() ? 64.0 : 28.0);
+            if (level().isClientSide || !(level() instanceof ServerLevel sl)) return;
+            if (slamTelegraph > 0) {
+                getNavigation().stop();
+                sl.sendParticles(ParticleTypes.CLOUD, getX(), getY() + 0.3, getZ(), 5, 1.4, 0.2, 1.4, 0.02);
+                if (--slamTelegraph == 0) {
+                    sl.sendParticles(ParticleTypes.EXPLOSION, getX(), getY() + 0.4, getZ(), 6, 1.5, 0.3, 1.5, 0.08);
+                    playSound(SoundEvents.GENERIC_EXPLODE.value(), 0.8f, 0.7f);
+                    for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class,
+                            getBoundingBox().inflate(4.2), en -> isNonUndeadEnemy(en, this))) {
+                        if (distanceTo(e) > 4.2) continue;
+                        e.hurt(damageSources().mobAttack(this), 6.0f);
+                        Vec3 push = new Vec3(e.getX() - getX(), 0, e.getZ() - getZ());
+                        if (push.lengthSqr() > 1e-4) {
+                            push = push.normalize().scale(1.15);
+                            e.setDeltaMovement(e.getDeltaMovement().add(push.x, 0.45, push.z));
+                        }
+                    }
+                }
+                return;
+            }
+            if (--smashCooldown <= 0) {
+                smashCooldown = 50;
+                BlockPos work = com.teo.villagersoldiers.block.DefenseWorks.nearest(sl, position(), 3.6);
+                if (work != null) {
+                    swing(InteractionHand.MAIN_HAND);
+                    com.teo.villagersoldiers.block.DefenseWorks.damage(sl, work, 45.0f, this);
+                    sl.sendParticles(ParticleTypes.EXPLOSION, work.getX() + 0.5, work.getY() + 0.6,
+                            work.getZ() + 0.5, 4, 0.4, 0.4, 0.4, 0.08);
+                    playSound(SoundEvents.ANVIL_LAND, 1.0f, 0.6f);
+                }
+            }
+            if (slamCooldown > 0) slamCooldown--;
+            if (slamCooldown <= 0 && onGround()) {
+                boolean enemyNear = !sl.getEntitiesOfClass(LivingEntity.class,
+                        getBoundingBox().inflate(4.0),
+                        en -> isNonUndeadEnemy(en, this) && distanceTo(en) <= 4.0).isEmpty();
+                if (enemyNear) {
+                    slamTelegraph = 16;
+                    slamCooldown = 140;
+                    getNavigation().stop();
+                    playSound(SoundEvents.RAVAGER_ROAR, 1.0f, 0.55f);
+                }
+            }
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            spawnAtLocation(new ItemStack(Items.IRON_INGOT, 2 + random.nextInt(2)));
+            if (random.nextFloat() < 0.40f) spawnAtLocation(Reg.XP_CRYSTAL);
+            if (random.nextFloat() < 0.20f) spawnAtLocation(Reg.UNDEAD_CORE);
+        }
+    }
+
+    // ---------------- Zombie Bannerman ----------------
+    public static class ZombieBannerman extends Zombie {
+        private int hornCooldown = 60;
+
+        public ZombieBannerman(EntityType<? extends ZombieBannerman> type, Level level) {
+            super(type, level);
+            setItemSlot(EquipmentSlot.MAINHAND, worn(Items.IRON_SWORD, 0.3));
+            setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Reg.WAR_BANNER));
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 30.0)
+                    .add(Attributes.ATTACK_DAMAGE, 3.5)
+                    .add(Attributes.MOVEMENT_SPEED, 0.25)
+                    .add(Attributes.ARMOR, 5.0)
+                    .add(Attributes.FOLLOW_RANGE, 48.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Override
+        protected boolean isSunSensitive() { return false; }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this, isPersistenceRequired() ? 64.0 : 28.0);
+            if (level().isClientSide || !(level() instanceof ServerLevel sl)) return;
+            if (tickCount % 15 == 0) {
+                sl.sendParticles(ParticleTypes.WITCH, getX(), getY() + 1.8, getZ(), 2, 0.35, 0.25, 0.35, 0.02);
+            }
+            if (--hornCooldown <= 0) {
+                LivingEntity t = getTarget();
+                boolean hasThreat = (t != null && t.isAlive() && distanceTo(t) <= 32.0)
+                        || !sl.getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(32.0),
+                        en -> isNonUndeadEnemy(en, this)).isEmpty();
+                if (hasThreat) {
+                    hornCooldown = 240;
+                    playSound(SoundEvents.RAID_HORN.value(), 1.6f, 1.15f);
+                    sl.sendParticles(ParticleTypes.WITCH, getX(), getY() + 1.4, getZ(), 20, 1.2, 0.8, 1.2, 0.05);
+                    for (LivingEntity ally : sl.getEntitiesOfClass(LivingEntity.class,
+                            getBoundingBox().inflate(14.0),
+                            e -> e.isAlive() && isFriendlyUndead(e))) {
+                        ally.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 120, 0));
+                        ally.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 120, 0));
+                    }
+                } else {
+                    hornCooldown = 40;
+                }
+            }
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            if (random.nextFloat() < 0.50f) spawnAtLocation(Items.ROTTEN_FLESH);
+            if (random.nextFloat() < 0.35f) {
+                spawnAtLocation(random.nextBoolean() ? Items.GOLD_INGOT : Items.EMERALD);
+            }
+        }
+    }
+
+    // ---------------- Zombie Hurler (Husk) ----------------
+    public static class ZombieHurler extends net.minecraft.world.entity.monster.Husk {
+        private int throwCooldown = 50;
+
+        public ZombieHurler(EntityType<? extends ZombieHurler> type, Level level) {
+            super(type, level);
+            setItemSlot(EquipmentSlot.MAINHAND, worn(Items.TRIDENT, 0.3));
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 24.0)
+                    .add(Attributes.ATTACK_DAMAGE, 4.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.25)
+                    .add(Attributes.ARMOR, 3.0)
+                    .add(Attributes.FOLLOW_RANGE, 44.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Override
+        protected boolean isSunSensitive() { return false; }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this, isPersistenceRequired() ? 64.0 : 28.0);
+            if (level().isClientSide) return;
+            if (throwCooldown > 0) throwCooldown--;
+            LivingEntity t = getTarget();
+            if (t == null || !t.isAlive()) return;
+            double dist = distanceTo(t);
+            if (dist >= 6.0 && dist <= 18.0 && getSensing().hasLineOfSight(t) && throwCooldown <= 0) {
+                throwCooldown = 75;
+                getNavigation().stop();
+                getLookControl().setLookAt(t, 30f, 30f);
+                net.minecraft.world.entity.projectile.ThrownTrident spear =
+                        new net.minecraft.world.entity.projectile.ThrownTrident(level(), this, worn(Items.TRIDENT, 0.3));
+                spear.pickup = net.minecraft.world.entity.projectile.AbstractArrow.Pickup.DISALLOWED;
+                spear.addTag("vs_hurler_spear");
+                double dx = t.getX() - getX();
+                double dy = t.getY(0.45) - spear.getY();
+                double dz = t.getZ() - getZ();
+                double horiz = Math.sqrt(dx * dx + dz * dz);
+                spear.shoot(dx, dy + horiz * 0.16, dz, 1.55f, 3.5f);
+                level().addFreshEntity(spear);
+                swing(InteractionHand.MAIN_HAND);
+                playSound(SoundEvents.DROWNED_SHOOT, 1.0f, 0.85f);
+            }
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            if (random.nextFloat() < 0.50f) spawnAtLocation(Items.ROTTEN_FLESH);
+            if (random.nextFloat() < 0.35f) spawnAtLocation(new ItemStack(Items.IRON_NUGGET, 2 + random.nextInt(3)));
+        }
+    }
+
+    // ---------------- Zombie Berserker ----------------
+    public static class ZombieBerserker extends Zombie {
+        private boolean enraged = false;
+        private int hitCount = 0;
+
+        public ZombieBerserker(EntityType<? extends ZombieBerserker> type, Level level) {
+            super(type, level);
+            setItemSlot(EquipmentSlot.MAINHAND, worn(Items.IRON_AXE, 0.2));
+            setItemSlot(EquipmentSlot.OFFHAND, worn(Items.IRON_AXE, 0.4));
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 32.0)
+                    .add(Attributes.ATTACK_DAMAGE, 5.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.28)
+                    .add(Attributes.ARMOR, 2.0)
+                    .add(Attributes.FOLLOW_RANGE, 44.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this, isPersistenceRequired() ? 64.0 : 28.0);
+            if (level().isClientSide || !(level() instanceof ServerLevel sl)) return;
+            if (!enraged && getHealth() < getMaxHealth() * 0.5f) {
+                enraged = true;
+                playSound(SoundEvents.RAVAGER_ROAR, 0.9f, 1.3f);
+                sl.sendParticles(ParticleTypes.ANGRY_VILLAGER, getX(), getY() + 2.0, getZ(), 8, 0.4, 0.3, 0.4, 0.04);
+            }
+            if (enraged) {
+                if (tickCount % 20 == 0) addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 40, 0));
+                if (tickCount % 8 == 0) {
+                    sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.2, getZ(), 2, 0.3, 0.4, 0.3, 0.02);
+                    sl.sendParticles(ParticleTypes.ANGRY_VILLAGER, getX(), getY() + 1.9, getZ(), 1, 0.2, 0.1, 0.2, 0.01);
+                }
+            }
+        }
+
+        @Override
+        public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+            if (target instanceof LivingEntity le && le.isBlocking()) {
+                if (le instanceof Player p) {
+                    p.disableShield();
+                } else if (le instanceof VillagerSoldierEntity) {
+                    le.stopUsingItem();
+                    playSound(SoundEvents.SHIELD_BREAK, 1.0f, 0.9f);
+                }
+            }
+            boolean ok;
+            var attr = getAttribute(Attributes.ATTACK_DAMAGE);
+            if (enraged && attr != null) {
+                double base = attr.getBaseValue();
+                try {
+                    attr.setBaseValue(base + 2.5);
+                    ok = super.doHurtTarget(target);
+                } finally {
+                    attr.setBaseValue(base);
+                }
+            } else {
+                ok = super.doHurtTarget(target);
+            }
+            if (ok) {
+                hitCount++;
+                if (hitCount % 3 == 0 && level() instanceof ServerLevel sl) {
+                    sl.sendParticles(ParticleTypes.SWEEP_ATTACK, target.getX(), target.getY() + 1.0,
+                            target.getZ(), 1, 0, 0, 0, 0);
+                    playSound(SoundEvents.PLAYER_ATTACK_SWEEP, 1.0f, 0.9f);
+                    for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class,
+                            target.getBoundingBox().inflate(2.6),
+                            en -> en != target && isNonUndeadEnemy(en, this))) {
+                        if (e.distanceTo(target) <= 2.6) {
+                            e.hurt(damageSources().mobAttack(this), 4.5f);
+                        }
+                    }
+                }
+            }
+            return ok;
+        }
+
+        @Override
+        public void addAdditionalSaveData(CompoundTag tag) {
+            super.addAdditionalSaveData(tag);
+            tag.putBoolean("VSEnraged", enraged);
+            tag.putInt("VSHitCount", hitCount);
+        }
+
+        @Override
+        public void readAdditionalSaveData(CompoundTag tag) {
+            super.readAdditionalSaveData(tag);
+            enraged = tag.getBoolean("VSEnraged");
+            hitCount = tag.getInt("VSHitCount");
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            if (random.nextFloat() < 0.50f) spawnAtLocation(Items.ROTTEN_FLESH);
+            if (random.nextFloat() < 0.30f) spawnAtLocation(Items.IRON_INGOT);
+        }
+    }
+
+    // ---------------- Zombie Halberdier ----------------
+    public static class ZombieHalberdier extends Zombie {
+        private int reachCooldown = 26;
+
+        public ZombieHalberdier(EntityType<? extends ZombieHalberdier> type, Level level) {
+            super(type, level);
+            setItemSlot(EquipmentSlot.MAINHAND, worn(Items.TRIDENT, 0.2));
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 30.0)
+                    .add(Attributes.ATTACK_DAMAGE, 5.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.24)
+                    .add(Attributes.ARMOR, 6.0)
+                    .add(Attributes.KNOCKBACK_RESISTANCE, 0.25)
+                    .add(Attributes.FOLLOW_RANGE, 44.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Override
+        protected boolean isSunSensitive() { return false; }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this, isPersistenceRequired() ? 64.0 : 28.0);
+            if (level().isClientSide) return;
+            if (reachCooldown > 0) reachCooldown--;
+            LivingEntity t = getTarget();
+            if (t != null && t.isAlive() && reachCooldown <= 0) {
+                double dist = distanceTo(t);
+                if (dist >= 2.1 && dist <= 3.6 && getSensing().hasLineOfSight(t)) {
+                    reachCooldown = 26;
+                    swing(InteractionHand.MAIN_HAND);
+                    if (level() instanceof ServerLevel sl) {
+                        sl.sendParticles(ParticleTypes.CRIT,
+                                (getX() + t.getX()) * 0.5, (getEyeY() + t.getEyeY()) * 0.5,
+                                (getZ() + t.getZ()) * 0.5, 4, 0.15, 0.15, 0.15, 0.04);
+                    }
+                    doHurtTarget(t);
+                }
+            }
+        }
+
+        @Override
+        public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+            boolean wasMounted = target.isPassenger();
+            boolean antiCav = wasMounted
+                    || target instanceof net.minecraft.world.entity.animal.horse.AbstractHorse
+                    || (target instanceof VillagerSoldierEntity vs && vs.soldierClass() == SoldierClass.CAVALRY);
+            boolean ok;
+            var attr = getAttribute(Attributes.ATTACK_DAMAGE);
+            if (antiCav && attr != null) {
+                double base = attr.getBaseValue();
+                try {
+                    attr.setBaseValue(base + 3.0);
+                    ok = super.doHurtTarget(target);
+                } finally {
+                    attr.setBaseValue(base);
+                }
+            } else {
+                ok = super.doHurtTarget(target);
+            }
+            if (ok && wasMounted && target.isPassenger() && random.nextFloat() < 0.5f) {
+                target.stopRiding();
+                Vec3 push = new Vec3(target.getX() - getX(), 0, target.getZ() - getZ());
+                if (push.lengthSqr() > 1e-4) {
+                    push = push.normalize().scale(0.55);
+                    target.setDeltaMovement(target.getDeltaMovement().add(push.x, 0.25, push.z));
+                }
+                playSound(SoundEvents.SHIELD_BREAK, 1.0f, 0.85f);
+            }
+            return ok;
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            if (random.nextFloat() < 0.50f) spawnAtLocation(Items.ROTTEN_FLESH);
+            if (random.nextFloat() < 0.35f) spawnAtLocation(Items.COPPER_INGOT);
+        }
+    }
+
+    // ---------------- Zombie Cinder ----------------
+    public static class ZombieCinder extends Zombie {
+        private int burstCooldown = 80;
+
+        public ZombieCinder(EntityType<? extends ZombieCinder> type, Level level) {
+            super(type, level);
+            setItemSlot(EquipmentSlot.MAINHAND, worn(Items.GOLDEN_SWORD, 0.2));
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 30.0)
+                    .add(Attributes.ATTACK_DAMAGE, 4.5)
+                    .add(Attributes.MOVEMENT_SPEED, 0.26)
+                    .add(Attributes.ARMOR, 4.0)
+                    .add(Attributes.FOLLOW_RANGE, 40.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Override
+        protected boolean isSunSensitive() { return false; }
+
+        @Override
+        public boolean fireImmune() { return true; }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this, isPersistenceRequired() ? 64.0 : 28.0);
+            if (level().isClientSide || !(level() instanceof ServerLevel sl)) return;
+            if (tickCount % 10 == 0) {
+                sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.0, getZ(), 1, 0.3, 0.5, 0.3, 0.01);
+                sl.sendParticles(ParticleTypes.SMOKE, getX(), getY() + 1.3, getZ(), 1, 0.25, 0.4, 0.25, 0.01);
+            }
+            if (burstCooldown > 0) burstCooldown--;
+            if (burstCooldown <= 0) {
+                List<LivingEntity> nearby = sl.getEntitiesOfClass(LivingEntity.class,
+                        getBoundingBox().inflate(3.2),
+                        en -> isNonUndeadEnemy(en, this) && distanceTo(en) <= 3.2);
+                if (nearby.size() >= 2) {
+                    burstCooldown = 160;
+                    sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 0.9, getZ(), 24, 1.3, 0.5, 1.3, 0.08);
+                    playSound(SoundEvents.BLAZE_SHOOT, 1.0f, 0.8f);
+                    for (LivingEntity e : nearby) {
+                        e.hurt(damageSources().mobAttack(this), 4.0f);
+                        e.igniteForSeconds(3.0f);
+                        Vec3 push = new Vec3(e.getX() - getX(), 0, e.getZ() - getZ());
+                        if (push.lengthSqr() > 1e-4) {
+                            push = push.normalize().scale(0.45);
+                            e.setDeltaMovement(e.getDeltaMovement().add(push.x, 0.22, push.z));
+                        }
+                    }
+                }
+            }
+        }
+
+        @Override
+        public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+            boolean ok = super.doHurtTarget(target);
+            if (ok && target instanceof LivingEntity le) {
+                le.igniteForSeconds(4.0f);
+            }
+            return ok;
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            spawnAtLocation(new ItemStack(Items.COAL, 1 + random.nextInt(2)));
+            if (random.nextFloat() < 0.30f) spawnAtLocation(Items.BLAZE_POWDER);
+        }
+    }
+
+    // ---------------- Zombie Frostbitten ----------------
+    public static class ZombieFrostbitten extends Zombie {
+        public ZombieFrostbitten(EntityType<? extends ZombieFrostbitten> type, Level level) {
+            super(type, level);
+            setItemSlot(EquipmentSlot.MAINHAND, worn(Items.IRON_SWORD, 0.2));
+            for (EquipmentSlot slot : EquipmentSlot.values()) setDropChance(slot, 0.0f);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Zombie.createAttributes()
+                    .add(Attributes.MAX_HEALTH, 36.0)
+                    .add(Attributes.ATTACK_DAMAGE, 4.5)
+                    .add(Attributes.MOVEMENT_SPEED, 0.22)
+                    .add(Attributes.ARMOR, 7.0)
+                    .add(Attributes.KNOCKBACK_RESISTANCE, 0.35)
+                    .add(Attributes.FOLLOW_RANGE, 40.0)
+                    .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Override
+        protected boolean isSunSensitive() { return false; }
+
+        @Override
+        public boolean canFreeze() { return false; }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data);
+            setBaby(false);
+            return d;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            retarget(this, isPersistenceRequired() ? 64.0 : 28.0);
+            if (!level().isClientSide && tickCount % 12 == 0 && level() instanceof ServerLevel sl) {
+                sl.sendParticles(ParticleTypes.SNOWFLAKE, getX(), getY() + 1.2, getZ(), 2, 0.35, 0.5, 0.35, 0.02);
+            }
+        }
+
+        @Override
+        public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+            boolean ok = super.doHurtTarget(target);
+            if (ok && target instanceof LivingEntity le) {
+                le.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 70, 1));
+                le.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, 70, 0));
+                playSound(SoundEvents.PLAYER_HURT_FREEZE, 0.9f, 1.0f);
+            }
+            return ok;
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float amount) {
+            boolean ok = super.hurt(source, amount);
+            if (ok && !level().isClientSide
+                    && source.getDirectEntity() instanceof LivingEntity attacker
+                    && attacker != this && distanceTo(attacker) <= 4.0) {
+                attacker.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 35, 0));
+                if (level() instanceof ServerLevel sl) {
+                    sl.sendParticles(ParticleTypes.SNOWFLAKE, attacker.getX(), attacker.getY() + 1.1,
+                            attacker.getZ(), 4, 0.3, 0.4, 0.3, 0.02);
+                }
+            }
+            return ok;
+        }
+
+        @Override
+        protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+            super.dropCustomDeathLoot(level, source, recentlyHit);
+            if (random.nextFloat() < 0.50f) spawnAtLocation(Items.ROTTEN_FLESH);
+            spawnAtLocation(new ItemStack(Items.SNOWBALL, 2 + random.nextInt(3)));
+            if (random.nextFloat() < 0.30f) spawnAtLocation(Items.PACKED_ICE);
         }
     }
 }

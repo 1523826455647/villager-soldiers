@@ -144,6 +144,26 @@ public final class Reg {
             Reg.<UndeadLegion.WitchMage>monsterType(UndeadLegion.WitchMage::new, 0.6f, 1.95f, "witch_mage");
     public static final EntityType<UndeadLegion.StoneGolem> STONE_GOLEM =
             Reg.<UndeadLegion.StoneGolem>monsterType(UndeadLegion.StoneGolem::new, 1.4f, 2.7f, "stone_golem");
+    public static final EntityType<UndeadLegion.ZombieShieldbearer> ZOMBIE_SHIELDBEARER =
+            Reg.<UndeadLegion.ZombieShieldbearer>monsterType(UndeadLegion.ZombieShieldbearer::new, 0.65f, 2.05f, "zombie_shieldbearer");
+    public static final EntityType<UndeadLegion.ZombiePlaguebearer> ZOMBIE_PLAGUEBEARER =
+            Reg.<UndeadLegion.ZombiePlaguebearer>monsterType(UndeadLegion.ZombiePlaguebearer::new, 0.65f, 1.98f, "zombie_plaguebearer");
+    public static final EntityType<UndeadLegion.ZombieSprinter> ZOMBIE_SPRINTER =
+            Reg.<UndeadLegion.ZombieSprinter>monsterType(UndeadLegion.ZombieSprinter::new, 0.56f, 1.82f, "zombie_sprinter");
+    public static final EntityType<UndeadLegion.ZombieJuggernaut> ZOMBIE_JUGGERNAUT =
+            Reg.<UndeadLegion.ZombieJuggernaut>monsterType(UndeadLegion.ZombieJuggernaut::new, 0.85f, 2.65f, "zombie_juggernaut");
+    public static final EntityType<UndeadLegion.ZombieBannerman> ZOMBIE_BANNERMAN =
+            Reg.<UndeadLegion.ZombieBannerman>monsterType(UndeadLegion.ZombieBannerman::new, 0.62f, 1.98f, "zombie_bannerman");
+    public static final EntityType<UndeadLegion.ZombieHurler> ZOMBIE_HURLER =
+            Reg.<UndeadLegion.ZombieHurler>monsterType(UndeadLegion.ZombieHurler::new, 0.65f, 2.05f, "zombie_hurler");
+    public static final EntityType<UndeadLegion.ZombieBerserker> ZOMBIE_BERSERKER =
+            Reg.<UndeadLegion.ZombieBerserker>monsterType(UndeadLegion.ZombieBerserker::new, 0.62f, 1.98f, "zombie_berserker");
+    public static final EntityType<UndeadLegion.ZombieHalberdier> ZOMBIE_HALBERDIER =
+            Reg.<UndeadLegion.ZombieHalberdier>monsterType(UndeadLegion.ZombieHalberdier::new, 0.62f, 2.0f, "zombie_halberdier");
+    public static final EntityType<UndeadLegion.ZombieCinder> ZOMBIE_CINDER =
+            Reg.<UndeadLegion.ZombieCinder>monsterType(UndeadLegion.ZombieCinder::new, 0.60f, 1.95f, "zombie_cinder");
+    public static final EntityType<UndeadLegion.ZombieFrostbitten> ZOMBIE_FROSTBITTEN =
+            Reg.<UndeadLegion.ZombieFrostbitten>monsterType(UndeadLegion.ZombieFrostbitten::new, 0.62f, 1.98f, "zombie_frostbitten");
     public static final EntityType<TankEntity> TANK =
             Reg.<TankEntity>monsterType(TankEntity::new, 2.4f, 1.9f, "tank");
     public static final EntityType<PillagerFaction.PillagerCaptain> PILLAGER_CAPTAIN =
@@ -270,6 +290,16 @@ public final class Reg {
     public static final Item ZOMBIE_SAPPER_EGG = egg(ZOMBIE_SAPPER, 0x2E4A2E, 0xE67E22);
     public static final Item WITCH_MAGE_EGG = egg(WITCH_MAGE, 0x2A1A4A, 0x9B59B6);
     public static final Item STONE_GOLEM_EGG = egg(STONE_GOLEM, 0x6E6E72, 0x3A3A3A);
+    public static final Item ZOMBIE_SHIELDBEARER_EGG = egg(ZOMBIE_SHIELDBEARER, 0x2F4632, 0x8E9BA8);
+    public static final Item ZOMBIE_PLAGUEBEARER_EGG = egg(ZOMBIE_PLAGUEBEARER, 0x3A4F2B, 0x8BD43C);
+    public static final Item ZOMBIE_SPRINTER_EGG = egg(ZOMBIE_SPRINTER, 0x453030, 0xD12E2E);
+    public static final Item ZOMBIE_JUGGERNAUT_EGG = egg(ZOMBIE_JUGGERNAUT, 0x26262C, 0xA83226);
+    public static final Item ZOMBIE_BANNERMAN_EGG = egg(ZOMBIE_BANNERMAN, 0x382848, 0xC99E38);
+    public static final Item ZOMBIE_HURLER_EGG = egg(ZOMBIE_HURLER, 0x8B7550, 0xB89B6A);
+    public static final Item ZOMBIE_BERSERKER_EGG = egg(ZOMBIE_BERSERKER, 0x4E3228, 0xE63B2E);
+    public static final Item ZOMBIE_HALBERDIER_EGG = egg(ZOMBIE_HALBERDIER, 0x3A4B3C, 0xB07346);
+    public static final Item ZOMBIE_CINDER_EGG = egg(ZOMBIE_CINDER, 0x282120, 0xFF6B1A);
+    public static final Item ZOMBIE_FROSTBITTEN_EGG = egg(ZOMBIE_FROSTBITTEN, 0x4E6E85, 0xAEE8FF);
     public static final Item TANK_EGG = egg(TANK, 0x4A5234, 0x222226);
 
     public static final Item UNDEAD_CORE = new Item(new Item.Properties().rarity(Rarity.RARE));
@@ -385,6 +415,16 @@ public final class Reg {
         reg(BuiltInRegistries.ENTITY_TYPE, "zombie_sapper", ZOMBIE_SAPPER);
         reg(BuiltInRegistries.ENTITY_TYPE, "witch_mage", WITCH_MAGE);
         reg(BuiltInRegistries.ENTITY_TYPE, "stone_golem", STONE_GOLEM);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_shieldbearer", ZOMBIE_SHIELDBEARER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_plaguebearer", ZOMBIE_PLAGUEBEARER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_sprinter", ZOMBIE_SPRINTER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_juggernaut", ZOMBIE_JUGGERNAUT);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_bannerman", ZOMBIE_BANNERMAN);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_hurler", ZOMBIE_HURLER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_berserker", ZOMBIE_BERSERKER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_halberdier", ZOMBIE_HALBERDIER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_cinder", ZOMBIE_CINDER);
+        reg(BuiltInRegistries.ENTITY_TYPE, "zombie_frostbitten", ZOMBIE_FROSTBITTEN);
         reg(BuiltInRegistries.ENTITY_TYPE, "tank", TANK);
         reg(BuiltInRegistries.ENTITY_TYPE, "hook_projectile", HOOK_PROJECTILE);
 
@@ -451,6 +491,16 @@ public final class Reg {
         reg(BuiltInRegistries.ITEM, "zombie_sapper_spawn_egg", ZOMBIE_SAPPER_EGG);
         reg(BuiltInRegistries.ITEM, "witch_mage_spawn_egg", WITCH_MAGE_EGG);
         reg(BuiltInRegistries.ITEM, "stone_golem_spawn_egg", STONE_GOLEM_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_shieldbearer_spawn_egg", ZOMBIE_SHIELDBEARER_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_plaguebearer_spawn_egg", ZOMBIE_PLAGUEBEARER_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_sprinter_spawn_egg", ZOMBIE_SPRINTER_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_juggernaut_spawn_egg", ZOMBIE_JUGGERNAUT_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_bannerman_spawn_egg", ZOMBIE_BANNERMAN_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_hurler_spawn_egg", ZOMBIE_HURLER_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_berserker_spawn_egg", ZOMBIE_BERSERKER_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_halberdier_spawn_egg", ZOMBIE_HALBERDIER_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_cinder_spawn_egg", ZOMBIE_CINDER_EGG);
+        reg(BuiltInRegistries.ITEM, "zombie_frostbitten_spawn_egg", ZOMBIE_FROSTBITTEN_EGG);
         reg(BuiltInRegistries.ITEM, "tank_spawn_egg", TANK_EGG);
         // Items: misc
         reg(BuiltInRegistries.ITEM, "undead_core", UNDEAD_CORE);
@@ -498,7 +548,65 @@ public final class Reg {
         FabricDefaultAttributeRegistry.register(ZOMBIE_SAPPER, UndeadLegion.ZombieSapper.createAttributes());
         FabricDefaultAttributeRegistry.register(WITCH_MAGE, UndeadLegion.WitchMage.createAttributes());
         FabricDefaultAttributeRegistry.register(STONE_GOLEM, UndeadLegion.StoneGolem.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_SHIELDBEARER, UndeadLegion.ZombieShieldbearer.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_PLAGUEBEARER, UndeadLegion.ZombiePlaguebearer.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_SPRINTER, UndeadLegion.ZombieSprinter.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_JUGGERNAUT, UndeadLegion.ZombieJuggernaut.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_BANNERMAN, UndeadLegion.ZombieBannerman.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_HURLER, UndeadLegion.ZombieHurler.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_BERSERKER, UndeadLegion.ZombieBerserker.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_HALBERDIER, UndeadLegion.ZombieHalberdier.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_CINDER, UndeadLegion.ZombieCinder.createAttributes());
+        FabricDefaultAttributeRegistry.register(ZOMBIE_FROSTBITTEN, UndeadLegion.ZombieFrostbitten.createAttributes());
         FabricDefaultAttributeRegistry.register(TANK, TankEntity.createAttributes());
+
+        // Spawn placements & natural Overworld night spawns (mirrors Forge biome modifiers).
+        var ground = net.minecraft.world.entity.SpawnPlacementTypes.ON_GROUND;
+        var hm = net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES;
+        net.minecraft.world.entity.SpawnPlacements.register(ZOMBIE_SHIELDBEARER, ground, hm, UndeadLegion::checkZombieVariantSpawnRules);
+        net.minecraft.world.entity.SpawnPlacements.register(ZOMBIE_PLAGUEBEARER, ground, hm, UndeadLegion::checkZombieVariantSpawnRules);
+        net.minecraft.world.entity.SpawnPlacements.register(ZOMBIE_SPRINTER, ground, hm, UndeadLegion::checkZombieVariantSpawnRules);
+        net.minecraft.world.entity.SpawnPlacements.register(ZOMBIE_JUGGERNAUT, ground, hm, UndeadLegion::checkZombieVariantSpawnRules);
+        net.minecraft.world.entity.SpawnPlacements.register(ZOMBIE_BANNERMAN, ground, hm, UndeadLegion::checkZombieVariantSpawnRules);
+        net.minecraft.world.entity.SpawnPlacements.register(ZOMBIE_HURLER, ground, hm, UndeadLegion::checkZombieVariantSpawnRules);
+        net.minecraft.world.entity.SpawnPlacements.register(ZOMBIE_BERSERKER, ground, hm, UndeadLegion::checkZombieVariantSpawnRules);
+        net.minecraft.world.entity.SpawnPlacements.register(ZOMBIE_HALBERDIER, ground, hm, UndeadLegion::checkZombieVariantSpawnRules);
+        net.minecraft.world.entity.SpawnPlacements.register(ZOMBIE_CINDER, ground, hm, UndeadLegion::checkZombieVariantSpawnRules);
+        net.minecraft.world.entity.SpawnPlacements.register(ZOMBIE_FROSTBITTEN, ground, hm, UndeadLegion::checkZombieVariantSpawnRules);
+
+        var overworldZombieBiomes = net.fabricmc.fabric.api.biome.v1.BiomeSelectors.foundInOverworld()
+                .and(net.fabricmc.fabric.api.biome.v1.BiomeSelectors.spawnsOneOf(EntityType.ZOMBIE));
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(overworldZombieBiomes, MobCategory.MONSTER, ZOMBIE_SHIELDBEARER, 12, 1, 2);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(overworldZombieBiomes, MobCategory.MONSTER, ZOMBIE_HALBERDIER, 12, 1, 2);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(overworldZombieBiomes, MobCategory.MONSTER, ZOMBIE_SPRINTER, 12, 1, 2);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(overworldZombieBiomes, MobCategory.MONSTER, ZOMBIE_BERSERKER, 10, 1, 1);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(overworldZombieBiomes, MobCategory.MONSTER, ZOMBIE_PLAGUEBEARER, 10, 1, 2);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(overworldZombieBiomes, MobCategory.MONSTER, ZOMBIE_BANNERMAN, 5, 1, 1);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(overworldZombieBiomes, MobCategory.MONSTER, ZOMBIE_CINDER, 6, 1, 1);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(overworldZombieBiomes, MobCategory.MONSTER, ZOMBIE_JUGGERNAUT, 3, 1, 1);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(overworldZombieBiomes, MobCategory.MONSTER, ZOMBIE_HURLER, 4, 1, 1);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(overworldZombieBiomes, MobCategory.MONSTER, ZOMBIE_FROSTBITTEN, 4, 1, 1);
+
+        var dryBiomes = net.fabricmc.fabric.api.biome.v1.BiomeSelectors.includeByKey(
+                net.minecraft.world.level.biome.Biomes.DESERT,
+                net.minecraft.world.level.biome.Biomes.SAVANNA,
+                net.minecraft.world.level.biome.Biomes.SAVANNA_PLATEAU,
+                net.minecraft.world.level.biome.Biomes.WINDSWEPT_SAVANNA,
+                net.minecraft.world.level.biome.Biomes.BADLANDS,
+                net.minecraft.world.level.biome.Biomes.WOODED_BADLANDS,
+                net.minecraft.world.level.biome.Biomes.ERODED_BADLANDS);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(dryBiomes, MobCategory.MONSTER, ZOMBIE_HURLER, 16, 1, 2);
+
+        var coldBiomes = net.fabricmc.fabric.api.biome.v1.BiomeSelectors.includeByKey(
+                net.minecraft.world.level.biome.Biomes.SNOWY_PLAINS,
+                net.minecraft.world.level.biome.Biomes.ICE_SPIKES,
+                net.minecraft.world.level.biome.Biomes.SNOWY_TAIGA,
+                net.minecraft.world.level.biome.Biomes.TAIGA,
+                net.minecraft.world.level.biome.Biomes.OLD_GROWTH_PINE_TAIGA,
+                net.minecraft.world.level.biome.Biomes.OLD_GROWTH_SPRUCE_TAIGA,
+                net.minecraft.world.level.biome.Biomes.GROVE,
+                net.minecraft.world.level.biome.Biomes.SNOWY_SLOPES);
+        net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(coldBiomes, MobCategory.MONSTER, ZOMBIE_FROSTBITTEN, 16, 1, 2);
 
         // Creative tab (id villagersoldiers:villagersoldiers per contract)
         TAB = FabricItemGroup.builder()
@@ -542,6 +650,16 @@ public final class Reg {
                     output.accept(ZOMBIE_SAPPER_EGG);
                     output.accept(WITCH_MAGE_EGG);
                     output.accept(STONE_GOLEM_EGG);
+                    output.accept(ZOMBIE_SHIELDBEARER_EGG);
+                    output.accept(ZOMBIE_PLAGUEBEARER_EGG);
+                    output.accept(ZOMBIE_SPRINTER_EGG);
+                    output.accept(ZOMBIE_JUGGERNAUT_EGG);
+                    output.accept(ZOMBIE_BANNERMAN_EGG);
+                    output.accept(ZOMBIE_HURLER_EGG);
+                    output.accept(ZOMBIE_BERSERKER_EGG);
+                    output.accept(ZOMBIE_HALBERDIER_EGG);
+                    output.accept(ZOMBIE_CINDER_EGG);
+                    output.accept(ZOMBIE_FROSTBITTEN_EGG);
                     output.accept(TANK_EGG);
                     output.accept(UNDEAD_CORE);
                     output.accept(XP_CRYSTAL);

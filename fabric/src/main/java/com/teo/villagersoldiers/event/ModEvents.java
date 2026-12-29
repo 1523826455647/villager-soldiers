@@ -131,6 +131,11 @@ public final class ModEvents {
                         || arrow.getTags().contains("vs_tower_arrow"))) {
                 return false;
             }
+            if (source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.ThrownTrident spear
+                    && spear.getTags().contains("vs_hurler_spear")) {
+                entity.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.HUNGER, 80, 0));
+            }
             if (amount > 0 && source.getEntity() instanceof Player attacker) {
                 onPlayerAggression(attacker, entity);
             }
@@ -360,6 +365,16 @@ public final class ModEvents {
         if (victim instanceof UndeadLegion.WitchMage) xp = 45;
         else if (victim instanceof UndeadLegion.StoneGolem) xp = 60;
         else if (victim instanceof UndeadLegion.ZombieSapper) xp = 25;
+        else if (victim instanceof UndeadLegion.ZombieShieldbearer) xp = 25;
+        else if (victim instanceof UndeadLegion.ZombiePlaguebearer) xp = 25;
+        else if (victim instanceof UndeadLegion.ZombieSprinter) xp = 20;
+        else if (victim instanceof UndeadLegion.ZombieJuggernaut) xp = 55;
+        else if (victim instanceof UndeadLegion.ZombieBannerman) xp = 35;
+        else if (victim instanceof UndeadLegion.ZombieHurler) xp = 25;
+        else if (victim instanceof UndeadLegion.ZombieBerserker) xp = 30;
+        else if (victim instanceof UndeadLegion.ZombieHalberdier) xp = 28;
+        else if (victim instanceof UndeadLegion.ZombieCinder) xp = 28;
+        else if (victim instanceof UndeadLegion.ZombieFrostbitten) xp = 28;
         else if (victim instanceof UndeadLegion.WitchPriest) xp = 30;
         else if (victim instanceof UndeadLegion.SkeletonCrossbowman) xp = 20;
         else if (victim instanceof UndeadLegion.ZombieInfantry) xp = 15;
@@ -413,6 +428,7 @@ public final class ModEvents {
             // flyers, wall-climbers, teleporters, the mounted skeleton rider.
             boolean canBash = !(monster instanceof UndeadLegion.CreeperBomber)
                     && !(monster instanceof UndeadLegion.ZombieSapper)
+                    && !(monster instanceof UndeadLegion.ZombieJuggernaut)
                     && !(monster instanceof UndeadLegion.SkeletonRider)
                     && !(monster instanceof Vex)
                     && !(monster instanceof Blaze)
@@ -772,23 +788,36 @@ public final class ModEvents {
         switch (wave) {
             case 0 -> { // scout
                 add(comp, Reg.SPIDER_SCOUT, Math.min(MAX_SPIDER_SCOUTS, 4 + extra / 2 + ch));
+                add(comp, Reg.ZOMBIE_SPRINTER, 2 + ch / 2);
                 add(comp, Reg.ZOMBIE_INFANTRY, 2 + ch);
             }
             case 1 -> { // main, two-pronged
-                add(comp, Reg.ZOMBIE_INFANTRY, 6 + extra + ch * 2);
+                add(comp, Reg.ZOMBIE_INFANTRY, 4 + extra + ch);
+                add(comp, Reg.ZOMBIE_SHIELDBEARER, 2 + ch / 2);
+                add(comp, Reg.ZOMBIE_HALBERDIER, 2 + ch / 2);
+                add(comp, Reg.ZOMBIE_BANNERMAN, 1);
+                add(comp, Reg.ZOMBIE_HURLER, 1 + ch / 2);
                 add(comp, Reg.SKELETON_CROSSBOWMAN, 3 + ch);
                 add(comp, Reg.WITCH_PRIEST, 1 + ch / 2);
             }
             case 2 -> { // siege
                 add(comp, Reg.CREEPER_BOMBER, 2 + ch);
                 add(comp, Reg.ZOMBIE_SAPPER, 2 + ch); // v2.8
+                add(comp, Reg.ZOMBIE_JUGGERNAUT, 1 + ch / 3);
+                add(comp, Reg.ZOMBIE_PLAGUEBEARER, 2 + ch / 2);
+                add(comp, Reg.ZOMBIE_BERSERKER, 1 + ch / 2);
                 add(comp, Reg.SKELETON_RIDER, 2 + ch / 2);
-                add(comp, Reg.ZOMBIE_INFANTRY, 3 + extra / 2 + ch);
+                add(comp, Reg.ZOMBIE_INFANTRY, 2 + extra / 2 + ch);
             }
             default -> { // decisive: lich king + zombie elite lead the legion
                 add(comp, Reg.LICH_KING, 1);
                 add(comp, Reg.ZOMBIE_ELITE, 1 + ch / 3);
-                add(comp, Reg.ZOMBIE_INFANTRY, 2 + extra + ch * 2);
+                add(comp, Reg.ZOMBIE_JUGGERNAUT, 1);
+                add(comp, Reg.ZOMBIE_BANNERMAN, 1);
+                add(comp, Reg.ZOMBIE_BERSERKER, 1 + ch / 2);
+                add(comp, Reg.ZOMBIE_CINDER, 1 + ch / 3);
+                add(comp, Reg.ZOMBIE_FROSTBITTEN, 1 + ch / 3);
+                add(comp, Reg.ZOMBIE_INFANTRY, 2 + extra + ch);
                 if (ch >= 1) add(comp, Reg.SKELETON_CROSSBOWMAN, ch);
                 if (ch >= 1) add(comp, Reg.SKELETON_RIDER, ch / 2);
                 add(comp, Reg.SPIDER_SCOUT, Math.min(MAX_SPIDER_SCOUTS, 2 + ch));

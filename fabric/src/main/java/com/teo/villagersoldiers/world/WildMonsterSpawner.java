@@ -198,10 +198,28 @@ public final class WildMonsterSpawner {
     }
 
     public static void spawnSingle(ServerLevel sl, BlockPos pos) {
-        double r = sl.random.nextDouble();
-        EntityType<? extends Mob> type = r < 0.5 ? Reg.ZOMBIE_INFANTRY
-                : r < 0.8 ? Reg.SKELETON_CROSSBOWMAN
-                : Reg.SPIDER_SCOUT;
+        String biomeId = sl.getBiome(pos).unwrapKey().map(k -> k.location().getPath()).orElse("");
+        EntityType<? extends Mob> type = null;
+        boolean cold = biomeId.contains("snow") || biomeId.contains("taiga")
+                || biomeId.contains("ice") || biomeId.contains("grove");
+        boolean dry = biomeId.contains("desert") || biomeId.contains("savanna") || biomeId.contains("badlands");
+        if (cold && sl.random.nextDouble() < 0.30) {
+            type = Reg.ZOMBIE_FROSTBITTEN;
+        } else if (dry && sl.random.nextDouble() < 0.30) {
+            type = Reg.ZOMBIE_HURLER;
+        }
+        if (type == null) {
+            double r = sl.random.nextDouble();
+            type = r < 0.20 ? Reg.ZOMBIE_INFANTRY
+                    : r < 0.30 ? Reg.ZOMBIE_SHIELDBEARER
+                    : r < 0.40 ? Reg.ZOMBIE_HALBERDIER
+                    : r < 0.50 ? Reg.ZOMBIE_SPRINTER
+                    : r < 0.58 ? Reg.ZOMBIE_BERSERKER
+                    : r < 0.65 ? Reg.ZOMBIE_PLAGUEBEARER
+                    : r < 0.72 ? Reg.ZOMBIE_CINDER
+                    : r < 0.86 ? Reg.SKELETON_CROSSBOWMAN
+                    : Reg.SPIDER_SCOUT;
+        }
         spawnMob(sl, type, pos, 0, 1, SINGLE_LIFETIME);
         LOGGER.info("Wild monster spawned at {}", pos);
     }
@@ -209,12 +227,22 @@ public final class WildMonsterSpawner {
     public static void spawnTeam(ServerLevel sl, BlockPos pos, boolean undead) {
         List<EntityType<? extends Mob>> comp = new ArrayList<>();
         if (undead) {
-            for (int i = 0; i < 4; i++) comp.add(Reg.ZOMBIE_INFANTRY);
+            for (int i = 0; i < 2; i++) comp.add(Reg.ZOMBIE_INFANTRY);
+            comp.add(Reg.ZOMBIE_SHIELDBEARER);
+            comp.add(Reg.ZOMBIE_HALBERDIER);
             for (int i = 0; i < 2; i++) comp.add(Reg.SKELETON_CROSSBOWMAN);
             comp.add(Reg.WITCH_PRIEST);
             if (sl.random.nextDouble() < 0.20) comp.add(Reg.ZOMBIE_ELITE);
             if (sl.random.nextDouble() < 0.25) comp.add(Reg.ZOMBIE_SAPPER);
             if (sl.random.nextDouble() < 0.15) comp.add(Reg.WITCH_MAGE);
+            if (sl.random.nextDouble() < 0.35) comp.add(Reg.ZOMBIE_SPRINTER);
+            if (sl.random.nextDouble() < 0.30) comp.add(Reg.ZOMBIE_BERSERKER);
+            if (sl.random.nextDouble() < 0.30) comp.add(Reg.ZOMBIE_PLAGUEBEARER);
+            if (sl.random.nextDouble() < 0.25) comp.add(Reg.ZOMBIE_BANNERMAN);
+            if (sl.random.nextDouble() < 0.25) comp.add(Reg.ZOMBIE_HURLER);
+            if (sl.random.nextDouble() < 0.20) comp.add(Reg.ZOMBIE_CINDER);
+            if (sl.random.nextDouble() < 0.20) comp.add(Reg.ZOMBIE_FROSTBITTEN);
+            if (sl.random.nextDouble() < 0.12) comp.add(Reg.ZOMBIE_JUGGERNAUT);
         } else {
             for (int i = 0; i < 3; i++) comp.add(EntityType.PILLAGER);
             for (int i = 0; i < 2; i++) comp.add(EntityType.VINDICATOR);
