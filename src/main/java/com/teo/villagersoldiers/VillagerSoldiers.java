@@ -394,6 +394,8 @@ public class VillagerSoldiers {
         MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onEntityJoin);
         MinecraftForge.EVENT_BUS.addListener(WildMonsterSpawner::onServerTick);
         MinecraftForge.EVENT_BUS.addListener(FortressVillage::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.server.ServerStoppingEvent e) ->
+                FortressVillage.resetRuntime());
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e) -> {
             InvasionManager.registerCommands(e.getDispatcher());
             FortressVillage.registerCommands(e.getDispatcher());
