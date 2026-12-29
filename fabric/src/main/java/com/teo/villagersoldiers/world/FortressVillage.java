@@ -164,14 +164,35 @@ public final class FortressVillage {
     private static Job active;
     private static int tickCounter;
 
+    public static void resetRuntime() {
+        active = null;
+        tickCounter = 0;
+    }
+
     public static void register() {
         ServerTickEvents.END_SERVER_TICK.register(FortressVillage::onServerTick);
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(s -> resetRuntime());
         CommandRegistrationCallback.EVENT.register((dispatcher, access, env) -> registerCommands(dispatcher));
     }
 
     public static void onServerTick(MinecraftServer server) {
-        if (active != null) { stepJob(); return; }
-        if (++tickCounter % 40 != 0) return;
+        if (active != null) {
+            if (active.level.getServer() != server || !server.isRunning()) {
+                active = null;
+            } else {
+                try {
+                    stepJob();
+                } catch (Throwable t) {
+                    VillagerSoldiersFabric.LOGGER.error("[Fortress] stepJob failed", t);
+                    for (BlockPos chunk : active.forced) {
+                        active.level.setChunkForced(chunk.getX(), chunk.getZ(), false);
+                    }
+                    active = null;
+                }
+                return;
+            }
+        }
+        if (++tickCounter % 20 != 0) return;
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (player.level().dimension() != Level.OVERWORLD) continue;
             if (tryNatural((ServerLevel) player.level(), player.blockPosition())) return;
@@ -179,20 +200,36 @@ public final class FortressVillage {
     }
 
     // ------------------------------------------------------------- natural
-    private static final int CELL = 384;
+    private static final int CELL = 320;
 
     private record Candidate(int cellX, int cellZ, Size size, int x, int z) {}
+
+    private static String noiseBiomeAt(ServerLevel level, int x, int z) {
+        return level.getUncachedNoiseBiome(x >> 2, 20, z >> 2)
+                .unwrapKey().map(k -> k.location().getPath()).orElse("");
+    }
 
     private static Candidate candidate(ServerLevel level, int cellX, int cellZ) {
         long h = level.getSeed() ^ (cellX * 341873128712L) ^ (cellZ * 132897987541L) ^ 0x465254525353L;
         Random rnd = new Random(h);
-        if (rnd.nextDouble() > 0.55) return null;
+        if (rnd.nextDouble() > 0.75) return null;
         double roll = rnd.nextDouble();
-        Size size = roll < 0.50 ? Size.SMALL : roll < 0.85 ? Size.MEDIUM : Size.LARGE;
-        int x = cellX * CELL + CELL / 2 + rnd.nextInt(129) - 64;
-        int z = cellZ * CELL + CELL / 2 + rnd.nextInt(129) - 64;
-        if (Math.abs(x) < 256 && Math.abs(z) < 256) return null; // keep spawn clear
-        return new Candidate(cellX, cellZ, size, x, z);
+        Size size = roll < 0.45 ? Size.SMALL : roll < 0.80 ? Size.MEDIUM : Size.LARGE;
+        BlockPos spawn = level.getSharedSpawnPos();
+        for (int attempt = 0; attempt < 5; attempt++) {
+            int sx = cellX * CELL + 56 + rnd.nextInt(CELL - 112);
+            int sz = cellZ * CELL + 56 + rnd.nextInt(CELL - 112);
+            if (Math.hypot(sx - spawn.getX(), sz - spawn.getZ()) < 160.0) continue;
+            if (!isSuitableBiome(noiseBiomeAt(level, sx, sz))) continue;
+            int good = 0;
+            if (isSuitableBiome(noiseBiomeAt(level, sx + 24, sz))) good++;
+            if (isSuitableBiome(noiseBiomeAt(level, sx - 24, sz))) good++;
+            if (isSuitableBiome(noiseBiomeAt(level, sx, sz + 24))) good++;
+            if (isSuitableBiome(noiseBiomeAt(level, sx, sz - 24))) good++;
+            if (good < 3) continue;
+            return new Candidate(cellX, cellZ, size, sx, sz);
+        }
+        return null;
     }
 
     private static boolean allFootprintLoaded(ServerLevel level, int cx, int cz, int r) {
@@ -202,17 +239,34 @@ public final class FortressVillage {
         return true;
     }
 
+    private static void ensureFootprintLoaded(ServerLevel level, int cx, int cz, int r) {
+        for (int x = (cx - r) >> 4; x <= (cx + r) >> 4; x++)
+            for (int z = (cz - r) >> 4; z <= (cz + r) >> 4; z++)
+                level.getChunk(x, z);
+    }
+
+    private static boolean tooCloseToExisting(State state, int x, int z) {
+        for (String v : state.villages) {
+            String[] p = v.split(",");
+            if (Math.hypot(Integer.parseInt(p[1]) - x, Integer.parseInt(p[3]) - z) < 180.0) return true;
+        }
+        return false;
+    }
+
     private static boolean tryNatural(ServerLevel level, BlockPos near) {
         int pcx = Math.floorDiv(near.getX(), CELL), pcz = Math.floorDiv(near.getZ(), CELL);
+        State state = State.get(level);
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
             Candidate c = candidate(level, pcx + dx, pcz + dz);
             if (c == null) continue;
-            if (Math.abs(c.x - near.getX()) > 144 || Math.abs(c.z - near.getZ()) > 144) continue;
-            State state = State.get(level);
+            if (Math.abs(c.x - near.getX()) > 176 || Math.abs(c.z - near.getZ()) > 176) continue;
             String key = c.cellX + "," + c.cellZ;
             if (state.processedCells.contains(key)) continue;
-            if (!level.hasChunk(c.x >> 4, c.z >> 4)) continue;
-            // Stage 1: cheap biome filter on the already-loaded center chunk (zero extra chunk gen)
+            boolean closeEnoughToLoad = Math.abs(c.x - near.getX()) <= 112 && Math.abs(c.z - near.getZ()) <= 112;
+            if (!level.hasChunk(c.x >> 4, c.z >> 4)) {
+                if (!closeEnoughToLoad) continue;
+                level.getChunk(c.x >> 4, c.z >> 4);
+            }
             String biome = level.getBiome(new BlockPos(c.x, 80, c.z))
                     .unwrapKey().map(k -> k.location().getPath()).orElse("");
             if (!isSuitableBiome(biome)) {
@@ -221,13 +275,51 @@ public final class FortressVillage {
                         c.x, c.z, c.size.name().toLowerCase(), biome);
                 continue;
             }
-            // Stage 2: wait until all footprint chunks have loaded naturally (no -64 heights, no lag spike!)
-            if (!allFootprintLoaded(level, c.x, c.z, c.size.r())) continue;
+            if (!allFootprintLoaded(level, c.x, c.z, c.size.r())) {
+                if (!closeEnoughToLoad) continue;
+                ensureFootprintLoaded(level, c.x, c.z, c.size.r());
+            }
             state.processedCells.add(key); state.setDirty();
-            int baseY = suitableBaseY(level, c, biome);
-            if (baseY == Integer.MIN_VALUE) continue;
-            start(level, c.size, new BlockPos(c.x, baseY + 1, c.z), baseY, level.getSeed() ^ key.hashCode());
-            return true;
+            Size[] tryOrder = switch (c.size) {
+                case LARGE -> new Size[]{Size.LARGE, Size.MEDIUM, Size.SMALL};
+                case MEDIUM -> new Size[]{Size.MEDIUM, Size.SMALL};
+                case SMALL -> new Size[]{Size.SMALL};
+            };
+            if (!tooCloseToExisting(state, c.x, c.z)) {
+                for (Size trySize : tryOrder) {
+                    int baseY = suitableBaseY(level, trySize, c.x, c.z, biome);
+                    if (baseY != Integer.MIN_VALUE) {
+                        try {
+                            start(level, trySize, new BlockPos(c.x, baseY + 1, c.z), baseY,
+                                    level.getSeed() ^ key.hashCode());
+                            return true;
+                        } catch (Throwable t) {
+                            VillagerSoldiersFabric.LOGGER.error("[Fortress] natural start failed at {} {}", c.x, c.z, t);
+                            active = null;
+                            break;
+                        }
+                    }
+                }
+            }
+            int[][] shifts = {{32, 0}, {-32, 0}, {0, 32}, {0, -32}};
+            for (int[] s : shifts) {
+                int sx = c.x + s[0], sz = c.z + s[1];
+                String sb = noiseBiomeAt(level, sx, sz);
+                if (!isSuitableBiome(sb) || tooCloseToExisting(state, sx, sz)) continue;
+                ensureFootprintLoaded(level, sx, sz, Size.SMALL.r());
+                int baseY = suitableBaseY(level, Size.SMALL, sx, sz, sb);
+                if (baseY != Integer.MIN_VALUE) {
+                    try {
+                        start(level, Size.SMALL, new BlockPos(sx, baseY + 1, sz), baseY,
+                                level.getSeed() ^ (key.hashCode() * 31L + sx));
+                        return true;
+                    } catch (Throwable t) {
+                        VillagerSoldiersFabric.LOGGER.error("[Fortress] shifted natural start failed at {} {}", sx, sz, t);
+                        active = null;
+                        break;
+                    }
+                }
+            }
         }
         return false;
     }
@@ -237,12 +329,12 @@ public final class FortressVillage {
         if (biome.contains("ocean") || biome.contains("river") || biome.contains("beach")
                 || biome.contains("swamp") || biome.contains("mangrove") || biome.contains("peaks")
                 || biome.contains("stony") || biome.contains("badlands") || biome.contains("jungle")
-                || biome.contains("mushroom") || biome.contains("deep_dark") || biome.contains("windswept")) {
+                || biome.contains("mushroom") || biome.contains("deep_dark") || biome.contains("windswept")
+                || biome.contains("slopes") || biome.contains("ice_spikes") || biome.contains("cave")
+                || biome.contains("nether") || biome.contains("end") || biome.contains("void")) {
             return false;
         }
-        return biome.contains("plains") || biome.contains("savanna") || biome.contains("meadow")
-                || biome.contains("taiga") || biome.contains("forest") || biome.contains("grove")
-                || biome.contains("cherry");
+        return true;
     }
 
     /** True solid terrain surface Y at (x, z), skipping tree trunks, foliage, snow, and plants. */
@@ -273,12 +365,12 @@ public final class FortressVillage {
     }
 
     /** Returns median ground Y if the site is dry/buildable/empty enough, else MIN_VALUE. */
-    private static int suitableBaseY(ServerLevel level, Candidate c, String biome) {
-        int r = c.size.r();
+    private static int suitableBaseY(ServerLevel level, Size size, int cx, int cz, String biome) {
+        int r = size.r();
         int grid = ((2 * r) / 8) + 2;
         int[] ys = new int[grid * grid];
         int water = 0, samples = 0;
-        for (int x = c.x - r; x <= c.x + r; x += 8) for (int z = c.z - r; z <= c.z + r; z += 8) {
+        for (int x = cx - r; x <= cx + r; x += 8) for (int z = cz - r; z <= cz + r; z += 8) {
             int y = groundY(level, x, z);
             if (samples < ys.length) ys[samples] = y;
             samples++;
@@ -289,32 +381,32 @@ public final class FortressVillage {
         }
         if (samples == 0) return Integer.MIN_VALUE;
         Arrays.sort(ys, 0, samples);
-        int min = ys[0], max = ys[samples - 1];
-        int p10 = ys[samples / 10], p90 = ys[(samples * 9) / 10];
+        int p05 = ys[(samples * 5) / 100], p10 = ys[(samples * 10) / 100];
         int medianY = ys[samples / 2];
-        if (medianY < 62) {
+        int p90 = ys[(samples * 90) / 100], p95 = ys[(samples * 95) / 100];
+        if (medianY < 60) {
             VillagerSoldiersFabric.LOGGER.info("[Fortress] site {} {} ({}) rejected (low medianY={})",
-                    c.x, c.z, c.size.name().toLowerCase(), medianY);
+                    cx, cz, size.name().toLowerCase(), medianY);
             return Integer.MIN_VALUE;
         }
-        if (water > samples / 8) {
+        if (water > samples / 5) {
             VillagerSoldiersFabric.LOGGER.info("[Fortress] site {} {} ({}) rejected (water={}/{})",
-                    c.x, c.z, c.size.name().toLowerCase(), water, samples);
+                    cx, cz, size.name().toLowerCase(), water, samples);
             return Integer.MIN_VALUE;
         }
-        if ((p90 - p10) > 12 || (max - min) > 22) {
-            VillagerSoldiersFabric.LOGGER.info("[Fortress] site {} {} ({}) rejected (terrain spread={}, p90-p10={}, biome={})",
-                    c.x, c.z, c.size.name().toLowerCase(), max - min, p90 - p10, biome);
+        if ((p90 - p10) > 16 || (p95 - p05) > 24) {
+            VillagerSoldiersFabric.LOGGER.info("[Fortress] site {} {} ({}) rejected (p90-p10={}, p95-p05={}, biome={})",
+                    cx, cz, size.name().toLowerCase(), p90 - p10, p95 - p05, biome);
             return Integer.MIN_VALUE;
         }
-        AABB box = new AABB(c.x - r, medianY - 12, c.z - r, c.x + r, medianY + 28, c.z + r);
+        AABB box = new AABB(cx - r, medianY - 12, cz - r, cx + r, medianY + 28, cz + r);
         if (!level.getEntitiesOfClass(Villager.class, box).isEmpty()) {
             VillagerSoldiersFabric.LOGGER.info("[Fortress] site {} {} ({}) rejected (existing villagers)",
-                    c.x, c.z, c.size.name().toLowerCase());
+                    cx, cz, size.name().toLowerCase());
             return Integer.MIN_VALUE;
         }
-        VillagerSoldiersFabric.LOGGER.info("[Fortress] site {} {} ({}) ACCEPTED! biome={} medianY={} spread={} p90-p10={} water={}/{}",
-                c.x, c.z, c.size.name().toLowerCase(), biome, medianY, max - min, p90 - p10, water, samples);
+        VillagerSoldiersFabric.LOGGER.info("[Fortress] site {} {} ({}) ACCEPTED! biome={} medianY={} p90-p10={} p95-p05={} water={}/{}",
+                cx, cz, size.name().toLowerCase(), biome, medianY, p90 - p10, p95 - p05, water, samples);
         return medianY;
     }
 
@@ -359,9 +451,47 @@ public final class FortressVillage {
         return 1;
     }
 
+    private static Candidate findNearestCandidate(ServerLevel level, State state, int fromX, int fromZ, int maxRing) {
+        int pcx = Math.floorDiv(fromX, CELL), pcz = Math.floorDiv(fromZ, CELL);
+        Candidate best = null;
+        double bestD = Double.MAX_VALUE;
+        int stopAfterRing = maxRing;
+        for (int rad = 0; rad <= stopAfterRing; rad++) {
+            boolean foundInRing = false;
+            for (int dx = -rad; dx <= rad; dx++) {
+                for (int dz = -rad; dz <= rad; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != rad) continue;
+                    int cx = pcx + dx, cz = pcz + dz;
+                    if (state.processedCells.contains(cx + "," + cz)) continue;
+                    Candidate c = candidate(level, cx, cz);
+                    if (c == null) continue;
+                    foundInRing = true;
+                    double d = Math.hypot(c.x - fromX, c.z - fromZ);
+                    if (d < bestD) { bestD = d; best = c; }
+                }
+            }
+            if (foundInRing && stopAfterRing == maxRing) {
+                stopAfterRing = Math.min(maxRing, rad + 1);
+            }
+        }
+        return best;
+    }
+
     private static int locate(CommandSourceStack src) {
         ServerLevel level = src.getLevel();
+        if (level.dimension() != Level.OVERWORLD) {
+            src.sendFailure(Component.literal("Fortress villages only generate in the Overworld."));
+            return 0;
+        }
         BlockPos from = BlockPos.containing(src.getPosition());
+        if (active != null && active.level == level) {
+            double d = Math.hypot(active.center.getX() - from.getX(), active.center.getZ() - from.getZ());
+            String msg = "Fortress village (" + active.size.name().toLowerCase() + ") is currently generating at "
+                    + active.center.getX() + " " + active.center.getY() + " " + active.center.getZ()
+                    + " (" + (int) d + " blocks away)";
+            src.sendSuccess(() -> Component.literal(msg), false);
+            return 1;
+        }
         State state = State.get(level);
         String best = null; double bestD = Double.MAX_VALUE;
         for (String v : state.villages) {
@@ -369,29 +499,27 @@ public final class FortressVillage {
             double d = Math.hypot(Integer.parseInt(p[1]) - from.getX(), Integer.parseInt(p[3]) - from.getZ());
             if (d < bestD) { bestD = d; best = v; }
         }
+        Candidate bc = findNearestCandidate(level, state, from.getX(), from.getZ(), 16);
+        double bd = bc != null ? Math.hypot(bc.x - from.getX(), bc.z - from.getZ()) : Double.MAX_VALUE;
         if (best != null) {
             String[] p = best.split(",");
             String msg = "Nearest fortress village (" + p[0].toLowerCase() + ") at "
-                    + p[1] + " " + p[2] + " " + p[3] + " (" + (int) bestD + " blocks away)";
+                    + p[1] + " " + p[2] + " " + p[3] + " (" + (int) bestD + " blocks away)"
+                    + (bc != null && bd < bestD
+                        ? "; nearest unexplored site (" + bc.size.name().toLowerCase() + ") near "
+                          + bc.x + " " + bc.z + " (" + (int) bd + " blocks away)"
+                        : "");
             src.sendSuccess(() -> Component.literal(msg), false);
             return 1;
         }
-        int pcx = Math.floorDiv(from.getX(), CELL), pcz = Math.floorDiv(from.getZ(), CELL);
-        Candidate bc = null; double bd = Double.MAX_VALUE;
-        for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
-            Candidate c = candidate(level, pcx + dx, pcz + dz);
-            if (c == null) continue;
-            double d = Math.hypot(c.x - from.getX(), c.z - from.getZ());
-            if (d < bd) { bd = d; bc = c; }
-        }
         if (bc == null) {
-            src.sendFailure(Component.literal("No fortress village generated yet and no candidate site nearby."));
+            src.sendFailure(Component.literal("No fortress village generated yet and no suitable site found within 5000 blocks."));
             return 0;
         }
         Candidate fc = bc; int fbd = (int) bd;
-        src.sendSuccess(() -> Component.literal("No fortress village generated yet. Nearest candidate ("
+        src.sendSuccess(() -> Component.literal("No fortress village generated yet. Nearest unexplored site ("
                 + fc.size.name().toLowerCase() + ") near " + fc.x + " " + fc.z
-                + " (" + fbd + " blocks away); it builds when you explore close to it."), false);
+                + " (" + fbd + " blocks away); explore within 112 blocks to generate it."), false);
         return 1;
     }
 
@@ -864,7 +992,7 @@ public final class FortressVillage {
                         : y + 24;
                 if (m <= outer) {
                     // Deep solid foundation skirt downwards so fortress never floats over slopes or hollows
-                    int floorMin = Math.max(y - 20, Math.min(y - 4, terrainY));
+                    int floorMin = Math.max(y - 24, Math.min(y - 4, terrainY));
                     for (int yy = floorMin; yy <= y - 1; yy++) {
                         set(x, yy, z, yy <= y - 3 ? Blocks.COBBLESTONE : Blocks.DIRT);
                     }
@@ -876,7 +1004,7 @@ public final class FortressVillage {
                     int dist = m - outer; // 1..6
                     int targetY = y + (int) Math.round((terrainY - y) * (dist / 7.0));
                     if (targetY > terrainY) {
-                        for (int yy = Math.max(y - 20, terrainY); yy < targetY; yy++) set(x, yy, z, Blocks.DIRT);
+                        for (int yy = Math.max(y - 24, terrainY); yy < targetY; yy++) set(x, yy, z, Blocks.DIRT);
                         set(x, targetY, z, Blocks.GRASS_BLOCK);
                         int clearTop = Math.min(y + 36, canopyTop + 2);
                         for (int yy = targetY + 1; yy <= clearTop; yy++) set(x, yy, z, Blocks.AIR);
