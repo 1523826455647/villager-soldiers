@@ -155,10 +155,28 @@ public final class WildMonsterSpawner {
     }
 
     static void spawnSingle(ServerLevel sl, BlockPos pos) {
-        double r = sl.random.nextDouble();
-        EntityType<? extends Mob> type = r < 0.5 ? VillagerSoldiers.ZOMBIE_INFANTRY.get()
-                : r < 0.8 ? VillagerSoldiers.SKELETON_CROSSBOWMAN.get()
-                : VillagerSoldiers.SPIDER_SCOUT.get();
+        String biomeId = sl.getBiome(pos).unwrapKey().map(k -> k.location().getPath()).orElse("");
+        EntityType<? extends Mob> type = null;
+        boolean cold = biomeId.contains("snow") || biomeId.contains("taiga")
+                || biomeId.contains("ice") || biomeId.contains("grove");
+        boolean dry = biomeId.contains("desert") || biomeId.contains("savanna") || biomeId.contains("badlands");
+        if (cold && sl.random.nextDouble() < 0.30) {
+            type = VillagerSoldiers.ZOMBIE_FROSTBITTEN.get();
+        } else if (dry && sl.random.nextDouble() < 0.30) {
+            type = VillagerSoldiers.ZOMBIE_HURLER.get();
+        }
+        if (type == null) {
+            double r = sl.random.nextDouble();
+            type = r < 0.20 ? VillagerSoldiers.ZOMBIE_INFANTRY.get()
+                    : r < 0.30 ? VillagerSoldiers.ZOMBIE_SHIELDBEARER.get()
+                    : r < 0.40 ? VillagerSoldiers.ZOMBIE_HALBERDIER.get()
+                    : r < 0.50 ? VillagerSoldiers.ZOMBIE_SPRINTER.get()
+                    : r < 0.58 ? VillagerSoldiers.ZOMBIE_BERSERKER.get()
+                    : r < 0.65 ? VillagerSoldiers.ZOMBIE_PLAGUEBEARER.get()
+                    : r < 0.72 ? VillagerSoldiers.ZOMBIE_CINDER.get()
+                    : r < 0.86 ? VillagerSoldiers.SKELETON_CROSSBOWMAN.get()
+                    : VillagerSoldiers.SPIDER_SCOUT.get();
+        }
         spawnMob(sl, type, pos, 0, 1, SINGLE_LIFETIME);
         VillagerSoldiers.LOGGER.info("Wild monster spawned at {}", pos);
     }
@@ -166,12 +184,22 @@ public final class WildMonsterSpawner {
     static void spawnTeam(ServerLevel sl, BlockPos pos, boolean undead) {
         List<EntityType<? extends Mob>> comp = new ArrayList<>();
         if (undead) {
-            for (int i = 0; i < 4; i++) comp.add(VillagerSoldiers.ZOMBIE_INFANTRY.get());
+            for (int i = 0; i < 2; i++) comp.add(VillagerSoldiers.ZOMBIE_INFANTRY.get());
+            comp.add(VillagerSoldiers.ZOMBIE_SHIELDBEARER.get());
+            comp.add(VillagerSoldiers.ZOMBIE_HALBERDIER.get());
             for (int i = 0; i < 2; i++) comp.add(VillagerSoldiers.SKELETON_CROSSBOWMAN.get());
             comp.add(VillagerSoldiers.WITCH_PRIEST.get());
             if (sl.random.nextDouble() < 0.20) comp.add(VillagerSoldiers.ZOMBIE_ELITE.get());
             if (sl.random.nextDouble() < 0.25) comp.add(VillagerSoldiers.ZOMBIE_SAPPER.get());
             if (sl.random.nextDouble() < 0.15) comp.add(VillagerSoldiers.WITCH_MAGE.get());
+            if (sl.random.nextDouble() < 0.35) comp.add(VillagerSoldiers.ZOMBIE_SPRINTER.get());
+            if (sl.random.nextDouble() < 0.30) comp.add(VillagerSoldiers.ZOMBIE_BERSERKER.get());
+            if (sl.random.nextDouble() < 0.30) comp.add(VillagerSoldiers.ZOMBIE_PLAGUEBEARER.get());
+            if (sl.random.nextDouble() < 0.25) comp.add(VillagerSoldiers.ZOMBIE_BANNERMAN.get());
+            if (sl.random.nextDouble() < 0.25) comp.add(VillagerSoldiers.ZOMBIE_HURLER.get());
+            if (sl.random.nextDouble() < 0.20) comp.add(VillagerSoldiers.ZOMBIE_CINDER.get());
+            if (sl.random.nextDouble() < 0.20) comp.add(VillagerSoldiers.ZOMBIE_FROSTBITTEN.get());
+            if (sl.random.nextDouble() < 0.12) comp.add(VillagerSoldiers.ZOMBIE_JUGGERNAUT.get());
         } else {
             for (int i = 0; i < 3; i++) comp.add(EntityType.PILLAGER);
             for (int i = 0; i < 2; i++) comp.add(EntityType.VINDICATOR);

@@ -126,23 +126,36 @@ public final class InvasionManager {
             case 0 -> { // scout
                 int spiders = Math.min(MAX_SPIDER_SCOUTS, 4 + extra / 2 + ch);
                 add(comp, VillagerSoldiers.SPIDER_SCOUT.get(), spiders);
+                add(comp, VillagerSoldiers.ZOMBIE_SPRINTER.get(), 2 + ch / 2);
                 add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 2 + ch);
             }
             case 1 -> { // main, two-pronged
-                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 6 + extra + ch * 2);
+                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 4 + extra + ch);
+                add(comp, VillagerSoldiers.ZOMBIE_SHIELDBEARER.get(), 2 + ch / 2);
+                add(comp, VillagerSoldiers.ZOMBIE_HALBERDIER.get(), 2 + ch / 2);
+                add(comp, VillagerSoldiers.ZOMBIE_BANNERMAN.get(), 1);
+                add(comp, VillagerSoldiers.ZOMBIE_HURLER.get(), 1 + ch / 2);
                 add(comp, VillagerSoldiers.SKELETON_CROSSBOWMAN.get(), 3 + ch);
                 add(comp, VillagerSoldiers.WITCH_PRIEST.get(), 1 + ch / 2);
             }
             case 2 -> { // siege
                 add(comp, VillagerSoldiers.CREEPER_BOMBER.get(), 2 + ch);
                 add(comp, VillagerSoldiers.ZOMBIE_SAPPER.get(), 2 + ch); // v2.8 sappers bash works
+                add(comp, VillagerSoldiers.ZOMBIE_JUGGERNAUT.get(), 1 + ch / 3);
+                add(comp, VillagerSoldiers.ZOMBIE_PLAGUEBEARER.get(), 2 + ch / 2);
+                add(comp, VillagerSoldiers.ZOMBIE_BERSERKER.get(), 1 + ch / 2);
                 add(comp, VillagerSoldiers.SKELETON_RIDER.get(), 2 + ch / 2);
-                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 3 + extra / 2 + ch);
+                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 2 + extra / 2 + ch);
             }
             default -> { // decisive: lich king + zombie elite lead the legion
                 add(comp, VillagerSoldiers.LICH_KING.get(), 1);
                 add(comp, VillagerSoldiers.ZOMBIE_ELITE.get(), 1 + ch / 3);
-                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 2 + extra + ch * 2);
+                add(comp, VillagerSoldiers.ZOMBIE_JUGGERNAUT.get(), 1);
+                add(comp, VillagerSoldiers.ZOMBIE_BANNERMAN.get(), 1);
+                add(comp, VillagerSoldiers.ZOMBIE_BERSERKER.get(), 1 + ch / 2);
+                add(comp, VillagerSoldiers.ZOMBIE_CINDER.get(), 1 + ch / 3);
+                add(comp, VillagerSoldiers.ZOMBIE_FROSTBITTEN.get(), 1 + ch / 3);
+                add(comp, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 2 + extra + ch);
                 if (ch >= 1) add(comp, VillagerSoldiers.SKELETON_CROSSBOWMAN.get(), ch);
                 if (ch >= 1) add(comp, VillagerSoldiers.SKELETON_RIDER.get(), ch / 2);
                 add(comp, VillagerSoldiers.SPIDER_SCOUT.get(),

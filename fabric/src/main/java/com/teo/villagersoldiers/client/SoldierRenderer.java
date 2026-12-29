@@ -58,9 +58,9 @@ public class SoldierRenderer extends MobRenderer<VillagerSoldierEntity, SoldierR
      * aiming, both arms forward for a crossbow, raised waving arms for a
      * healer's cast swing.
      */
-    static class SoldierModel extends HumanoidModel<VillagerSoldierEntity> {
+    static class SoldierModel extends net.minecraft.client.model.PlayerModel<VillagerSoldierEntity> {
         SoldierModel(ModelPart root) {
-            super(root);
+            super(root, false);
         }
 
         @Override
@@ -121,6 +121,13 @@ public class SoldierRenderer extends MobRenderer<VillagerSoldierEntity, SoldierR
                 rightArm.zRot = -0.3f * swing;
                 body.yRot = -0.35f * swing;
             }
+
+            hat.copyFrom(head);
+            jacket.copyFrom(body);
+            leftSleeve.copyFrom(leftArm);
+            rightSleeve.copyFrom(rightArm);
+            leftPants.copyFrom(leftLeg);
+            rightPants.copyFrom(rightLeg);
         }
     }
 }

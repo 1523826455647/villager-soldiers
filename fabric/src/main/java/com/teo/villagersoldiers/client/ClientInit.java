@@ -64,11 +64,21 @@ public class ClientInit implements ClientModInitializer {
         EntityRendererRegistry.register(Reg.ZOMBIE_ELITE, ZombieEliteRenderer::new);
         EntityRendererRegistry.register(Reg.LICH_KING, LichKingRenderer::new);
 
-        // Pillager captain: vanilla pillager renderer/texture.
-        EntityRendererRegistry.register(Reg.PILLAGER_CAPTAIN, PillagerRenderer::new);
+        // Pillager captain: custom warlord texture.
+        EntityRendererRegistry.register(Reg.PILLAGER_CAPTAIN, PillagerCaptainRenderer::new);
         EntityRendererRegistry.register(Reg.ZOMBIE_SAPPER, ZombieSapperRenderer::new);
         EntityRendererRegistry.register(Reg.WITCH_MAGE, WitchMageRenderer::new);
         EntityRendererRegistry.register(Reg.STONE_GOLEM, StoneGolemRenderer::new);
+        EntityRendererRegistry.register(Reg.ZOMBIE_SHIELDBEARER, ctx -> new ScaledZombieRenderer(ctx, "zombie_shieldbearer", 1.08f));
+        EntityRendererRegistry.register(Reg.ZOMBIE_PLAGUEBEARER, ctx -> new ScaledZombieRenderer(ctx, "zombie_plaguebearer", 1.04f));
+        EntityRendererRegistry.register(Reg.ZOMBIE_SPRINTER, ctx -> new ScaledZombieRenderer(ctx, "zombie_sprinter", 0.92f));
+        EntityRendererRegistry.register(Reg.ZOMBIE_JUGGERNAUT, ctx -> new ScaledZombieRenderer(ctx, "zombie_juggernaut", 1.35f));
+        EntityRendererRegistry.register(Reg.ZOMBIE_BANNERMAN, ctx -> new ScaledZombieRenderer(ctx, "zombie_bannerman", 1.02f));
+        EntityRendererRegistry.register(Reg.ZOMBIE_HURLER, ctx -> new ScaledZombieRenderer(ctx, "zombie_hurler", 1.06f));
+        EntityRendererRegistry.register(Reg.ZOMBIE_BERSERKER, ctx -> new ScaledZombieRenderer(ctx, "zombie_berserker", 1.04f));
+        EntityRendererRegistry.register(Reg.ZOMBIE_HALBERDIER, ctx -> new ScaledZombieRenderer(ctx, "zombie_halberdier", 1.04f));
+        EntityRendererRegistry.register(Reg.ZOMBIE_CINDER, ctx -> new ScaledZombieRenderer(ctx, "zombie_cinder", 1.00f));
+        EntityRendererRegistry.register(Reg.ZOMBIE_FROSTBITTEN, ctx -> new ScaledZombieRenderer(ctx, "zombie_frostbitten", 1.03f));
         EntityModelLayerRegistry.registerModelLayer(TankRenderer.LAYER,
                 TankRenderer.TankModel::createBodyLayer);
         EntityRendererRegistry.register(Reg.TANK, TankRenderer::new);
@@ -161,6 +171,12 @@ public class ClientInit implements ClientModInitializer {
         }
     }
 
+    static class PillagerCaptainRenderer extends PillagerRenderer {
+        private static final ResourceLocation TEX = tex("pillager_captain");
+        PillagerCaptainRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
+        @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.monster.Pillager entity) { return TEX; }
+    }
+
     static class ZombieSapperRenderer extends ZombieRenderer {
         private static final ResourceLocation TEX = tex("zombie_sapper");
         ZombieSapperRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
@@ -177,5 +193,19 @@ public class ClientInit implements ClientModInitializer {
         private static final ResourceLocation TEX = tex("stone_golem");
         StoneGolemRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
         @Override public ResourceLocation getTextureLocation(net.minecraft.world.entity.animal.IronGolem entity) { return TEX; }
+    }
+
+    static class ScaledZombieRenderer extends ZombieRenderer {
+        private final ResourceLocation tex;
+        private final float sc;
+        ScaledZombieRenderer(EntityRendererProvider.Context ctx, String name, float scale) {
+            super(ctx);
+            this.tex = tex(name);
+            this.sc = scale;
+        }
+        @Override public ResourceLocation getTextureLocation(Zombie entity) { return tex; }
+        @Override protected void scale(Zombie entity, PoseStack poseStack, float partialTick) {
+            poseStack.scale(sc, sc, sc);
+        }
     }
 }

@@ -136,6 +136,46 @@ public class VillagerSoldiers {
             ENTITIES.register("stone_golem", () -> EntityType.Builder
                     .<UndeadLegion.StoneGolem>of(UndeadLegion.StoneGolem::new, MobCategory.MONSTER)
                     .sized(1.4f, 2.7f).clientTrackingRange(10).build("stone_golem"));
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieShieldbearer>> ZOMBIE_SHIELDBEARER =
+            ENTITIES.register("zombie_shieldbearer", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieShieldbearer>of(UndeadLegion.ZombieShieldbearer::new, MobCategory.MONSTER)
+                    .sized(0.65f, 2.05f).clientTrackingRange(10).build("zombie_shieldbearer"));
+    public static final RegistryObject<EntityType<UndeadLegion.ZombiePlaguebearer>> ZOMBIE_PLAGUEBEARER =
+            ENTITIES.register("zombie_plaguebearer", () -> EntityType.Builder
+                    .<UndeadLegion.ZombiePlaguebearer>of(UndeadLegion.ZombiePlaguebearer::new, MobCategory.MONSTER)
+                    .sized(0.65f, 1.98f).clientTrackingRange(10).build("zombie_plaguebearer"));
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieSprinter>> ZOMBIE_SPRINTER =
+            ENTITIES.register("zombie_sprinter", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieSprinter>of(UndeadLegion.ZombieSprinter::new, MobCategory.MONSTER)
+                    .sized(0.56f, 1.82f).clientTrackingRange(10).build("zombie_sprinter"));
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieJuggernaut>> ZOMBIE_JUGGERNAUT =
+            ENTITIES.register("zombie_juggernaut", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieJuggernaut>of(UndeadLegion.ZombieJuggernaut::new, MobCategory.MONSTER)
+                    .sized(0.85f, 2.65f).clientTrackingRange(10).build("zombie_juggernaut"));
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieBannerman>> ZOMBIE_BANNERMAN =
+            ENTITIES.register("zombie_bannerman", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieBannerman>of(UndeadLegion.ZombieBannerman::new, MobCategory.MONSTER)
+                    .sized(0.62f, 1.98f).clientTrackingRange(10).build("zombie_bannerman"));
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieHurler>> ZOMBIE_HURLER =
+            ENTITIES.register("zombie_hurler", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieHurler>of(UndeadLegion.ZombieHurler::new, MobCategory.MONSTER)
+                    .sized(0.65f, 2.05f).clientTrackingRange(10).build("zombie_hurler"));
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieBerserker>> ZOMBIE_BERSERKER =
+            ENTITIES.register("zombie_berserker", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieBerserker>of(UndeadLegion.ZombieBerserker::new, MobCategory.MONSTER)
+                    .sized(0.62f, 1.98f).clientTrackingRange(10).build("zombie_berserker"));
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieHalberdier>> ZOMBIE_HALBERDIER =
+            ENTITIES.register("zombie_halberdier", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieHalberdier>of(UndeadLegion.ZombieHalberdier::new, MobCategory.MONSTER)
+                    .sized(0.62f, 2.0f).clientTrackingRange(10).build("zombie_halberdier"));
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieCinder>> ZOMBIE_CINDER =
+            ENTITIES.register("zombie_cinder", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieCinder>of(UndeadLegion.ZombieCinder::new, MobCategory.MONSTER)
+                    .sized(0.60f, 1.95f).clientTrackingRange(10).build("zombie_cinder"));
+    public static final RegistryObject<EntityType<UndeadLegion.ZombieFrostbitten>> ZOMBIE_FROSTBITTEN =
+            ENTITIES.register("zombie_frostbitten", () -> EntityType.Builder
+                    .<UndeadLegion.ZombieFrostbitten>of(UndeadLegion.ZombieFrostbitten::new, MobCategory.MONSTER)
+                    .sized(0.62f, 1.98f).clientTrackingRange(10).build("zombie_frostbitten"));
     public static final RegistryObject<EntityType<TankEntity>> TANK =
             ENTITIES.register("tank", () -> EntityType.Builder
                     .<TankEntity>of(TankEntity::new, MobCategory.CREATURE)
@@ -306,6 +346,26 @@ public class VillagerSoldiers {
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(WITCH_MAGE, 0x2A1A4A, 0x9B59B6, new Item.Properties()));
     public static final RegistryObject<Item> STONE_GOLEM_EGG = ITEMS.register("stone_golem_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(STONE_GOLEM, 0x6E6E72, 0x3A3A3A, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_SHIELDBEARER_EGG = ITEMS.register("zombie_shieldbearer_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_SHIELDBEARER, 0x2F4632, 0x8E9BA8, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_PLAGUEBEARER_EGG = ITEMS.register("zombie_plaguebearer_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_PLAGUEBEARER, 0x3A4F2B, 0x8BD43C, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_SPRINTER_EGG = ITEMS.register("zombie_sprinter_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_SPRINTER, 0x453030, 0xD12E2E, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_JUGGERNAUT_EGG = ITEMS.register("zombie_juggernaut_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_JUGGERNAUT, 0x26262C, 0xA83226, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_BANNERMAN_EGG = ITEMS.register("zombie_bannerman_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_BANNERMAN, 0x382848, 0xC99E38, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_HURLER_EGG = ITEMS.register("zombie_hurler_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_HURLER, 0x8B7550, 0xB89B6A, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_BERSERKER_EGG = ITEMS.register("zombie_berserker_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_BERSERKER, 0x4E3228, 0xE63B2E, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_HALBERDIER_EGG = ITEMS.register("zombie_halberdier_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_HALBERDIER, 0x3A4B3C, 0xB07346, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_CINDER_EGG = ITEMS.register("zombie_cinder_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_CINDER, 0x282120, 0xFF6B1A, new Item.Properties()));
+    public static final RegistryObject<Item> ZOMBIE_FROSTBITTEN_EGG = ITEMS.register("zombie_frostbitten_spawn_egg",
+            () -> new net.minecraftforge.common.ForgeSpawnEggItem(ZOMBIE_FROSTBITTEN, 0x4E6E85, 0xAEE8FF, new Item.Properties()));
     public static final RegistryObject<Item> TANK_EGG = ITEMS.register("tank_spawn_egg",
             () -> new net.minecraftforge.common.ForgeSpawnEggItem(TANK, 0x4A5234, 0x222226, new Item.Properties()));
     public static final RegistryObject<Item> PILLAGER_CAPTAIN_EGG = ITEMS.register("pillager_captain_spawn_egg",
@@ -366,6 +426,11 @@ public class VillagerSoldiers {
                 out.accept(SKELETON_RIDER_EGG.get()); out.accept(SPIDER_SCOUT_EGG.get());
                 out.accept(ZOMBIE_ELITE_EGG.get()); out.accept(LICH_KING_EGG.get()); out.accept(PILLAGER_CAPTAIN_EGG.get());
                 out.accept(ZOMBIE_SAPPER_EGG.get()); out.accept(WITCH_MAGE_EGG.get()); out.accept(STONE_GOLEM_EGG.get()); out.accept(TANK_EGG.get());
+                out.accept(ZOMBIE_SHIELDBEARER_EGG.get()); out.accept(ZOMBIE_PLAGUEBEARER_EGG.get());
+                out.accept(ZOMBIE_SPRINTER_EGG.get()); out.accept(ZOMBIE_JUGGERNAUT_EGG.get());
+                out.accept(ZOMBIE_BANNERMAN_EGG.get()); out.accept(ZOMBIE_HURLER_EGG.get());
+                out.accept(ZOMBIE_BERSERKER_EGG.get()); out.accept(ZOMBIE_HALBERDIER_EGG.get());
+                out.accept(ZOMBIE_CINDER_EGG.get()); out.accept(ZOMBIE_FROSTBITTEN_EGG.get());
                 out.accept(UNDEAD_CORE.get());
                 out.accept(XP_CRYSTAL.get()); out.accept(WAR_BANNER.get());
                 out.accept(HUNTER_LONGBOW.get()); out.accept(REPEATING_CROSSBOW.get()); out.accept(HOOK_ROD.get()); out.accept(HEALER_STAFF.get());
@@ -377,6 +442,7 @@ public class VillagerSoldiers {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         ENTITIES.register(bus); ITEMS.register(bus); MENUS.register(bus); TABS.register(bus); BLOCKS.register(bus); BLOCK_ENTITIES.register(bus);
         bus.addListener(this::onAttributes);
+        bus.addListener(this::onSpawnPlacements);
         MinecraftForge.EVENT_BUS.addListener(this::onInteract);
         MinecraftForge.EVENT_BUS.addListener(this::onDeath);
         MinecraftForge.EVENT_BUS.addListener(this::onEntityJoin);
@@ -430,7 +496,33 @@ public class VillagerSoldiers {
         event.put(ZOMBIE_SAPPER.get(), UndeadLegion.ZombieSapper.createAttributes().build());
         event.put(WITCH_MAGE.get(), UndeadLegion.WitchMage.createAttributes().build());
         event.put(STONE_GOLEM.get(), UndeadLegion.StoneGolem.createAttributes().build());
+        event.put(ZOMBIE_SHIELDBEARER.get(), UndeadLegion.ZombieShieldbearer.createAttributes().build());
+        event.put(ZOMBIE_PLAGUEBEARER.get(), UndeadLegion.ZombiePlaguebearer.createAttributes().build());
+        event.put(ZOMBIE_SPRINTER.get(), UndeadLegion.ZombieSprinter.createAttributes().build());
+        event.put(ZOMBIE_JUGGERNAUT.get(), UndeadLegion.ZombieJuggernaut.createAttributes().build());
+        event.put(ZOMBIE_BANNERMAN.get(), UndeadLegion.ZombieBannerman.createAttributes().build());
+        event.put(ZOMBIE_HURLER.get(), UndeadLegion.ZombieHurler.createAttributes().build());
+        event.put(ZOMBIE_BERSERKER.get(), UndeadLegion.ZombieBerserker.createAttributes().build());
+        event.put(ZOMBIE_HALBERDIER.get(), UndeadLegion.ZombieHalberdier.createAttributes().build());
+        event.put(ZOMBIE_CINDER.get(), UndeadLegion.ZombieCinder.createAttributes().build());
+        event.put(ZOMBIE_FROSTBITTEN.get(), UndeadLegion.ZombieFrostbitten.createAttributes().build());
         event.put(TANK.get(), TankEntity.createAttributes().build());
+    }
+
+    private void onSpawnPlacements(net.minecraftforge.event.entity.SpawnPlacementRegisterEvent event) {
+        var op = net.minecraftforge.event.entity.SpawnPlacementRegisterEvent.Operation.REPLACE;
+        var type = net.minecraft.world.entity.SpawnPlacements.Type.ON_GROUND;
+        var hm = net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES;
+        event.register(ZOMBIE_SHIELDBEARER.get(), type, hm, UndeadLegion::checkZombieVariantSpawnRules, op);
+        event.register(ZOMBIE_PLAGUEBEARER.get(), type, hm, UndeadLegion::checkZombieVariantSpawnRules, op);
+        event.register(ZOMBIE_SPRINTER.get(), type, hm, UndeadLegion::checkZombieVariantSpawnRules, op);
+        event.register(ZOMBIE_JUGGERNAUT.get(), type, hm, UndeadLegion::checkZombieVariantSpawnRules, op);
+        event.register(ZOMBIE_BANNERMAN.get(), type, hm, UndeadLegion::checkZombieVariantSpawnRules, op);
+        event.register(ZOMBIE_HURLER.get(), type, hm, UndeadLegion::checkZombieVariantSpawnRules, op);
+        event.register(ZOMBIE_BERSERKER.get(), type, hm, UndeadLegion::checkZombieVariantSpawnRules, op);
+        event.register(ZOMBIE_HALBERDIER.get(), type, hm, UndeadLegion::checkZombieVariantSpawnRules, op);
+        event.register(ZOMBIE_CINDER.get(), type, hm, UndeadLegion::checkZombieVariantSpawnRules, op);
+        event.register(ZOMBIE_FROSTBITTEN.get(), type, hm, UndeadLegion::checkZombieVariantSpawnRules, op);
     }
 
     private void onInteract(PlayerInteractEvent.EntityInteract event) {
@@ -585,6 +677,7 @@ public class VillagerSoldiers {
             // and the mounted skeleton rider (chevals counter cavalry).
             boolean canBash = !(monster instanceof UndeadLegion.CreeperBomber)
                     && !(monster instanceof UndeadLegion.ZombieSapper) // has its own siege goal
+                    && !(monster instanceof UndeadLegion.ZombieJuggernaut)
                     && !(monster instanceof UndeadLegion.SkeletonRider)
                     && !(monster instanceof net.minecraft.world.entity.monster.Vex)
                     && !(monster instanceof net.minecraft.world.entity.monster.Blaze)
@@ -603,6 +696,16 @@ public class VillagerSoldiers {
             if (victim instanceof UndeadLegion.WitchMage) xp = 45;
             else if (victim instanceof UndeadLegion.StoneGolem) xp = 60;
             else if (victim instanceof UndeadLegion.ZombieSapper) xp = 25;
+            else if (victim instanceof UndeadLegion.ZombieShieldbearer) xp = 25;
+            else if (victim instanceof UndeadLegion.ZombiePlaguebearer) xp = 25;
+            else if (victim instanceof UndeadLegion.ZombieSprinter) xp = 20;
+            else if (victim instanceof UndeadLegion.ZombieJuggernaut) xp = 55;
+            else if (victim instanceof UndeadLegion.ZombieBannerman) xp = 35;
+            else if (victim instanceof UndeadLegion.ZombieHurler) xp = 25;
+            else if (victim instanceof UndeadLegion.ZombieBerserker) xp = 30;
+            else if (victim instanceof UndeadLegion.ZombieHalberdier) xp = 28;
+            else if (victim instanceof UndeadLegion.ZombieCinder) xp = 28;
+            else if (victim instanceof UndeadLegion.ZombieFrostbitten) xp = 28;
             else if (victim instanceof UndeadLegion.WitchPriest) xp = 30;
             else if (victim instanceof UndeadLegion.SkeletonCrossbowman) xp = 20;
             else if (victim instanceof UndeadLegion.ZombieInfantry) xp = 15;
@@ -699,6 +802,12 @@ public class VillagerSoldiers {
                     || arrow.getPersistentData().getBoolean("VSTowerArrow"))) {
             event.setCanceled(true);
             return;
+        }
+        // Husk hurler spear applies brief Hunger on hit
+        if (event.getSource().getDirectEntity() instanceof net.minecraft.world.entity.projectile.ThrownTrident spear
+                && spear.getPersistentData().getBoolean("VSHurlerSpear")) {
+            event.getEntity().addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                    net.minecraft.world.effect.MobEffects.HUNGER, 80, 0));
         }
         // Goddess's Blessing full set (v3.0.0): -25% damage from undead attackers
         if (event.getSource().getEntity() instanceof net.minecraft.world.entity.LivingEntity attacker
