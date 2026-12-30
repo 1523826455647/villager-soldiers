@@ -76,6 +76,8 @@ import java.util.List;
 public final class UndeadLegion {
     private UndeadLegion() {}
 
+    public static final String INVASION_TAG = "vs_invasion";
+
     /** Shared targeting: soldiers first, then villagers, then players, within 64 blocks. */
     static void retarget(Mob mob) {
         retarget(mob, 64.0);
@@ -84,7 +86,9 @@ public final class UndeadLegion {
     /** Range-aware retarget; non-persistent natural spawns enforce a 16-block Y guard so caves ignore surface towns. */
     static void retarget(Mob mob, double range) {
         if (mob.level().isClientSide || mob.tickCount % 20 != 0) return;
-        boolean guardY = !mob.isPersistenceRequired();
+        boolean isInvasion = mob.getTags().contains(INVASION_TAG);
+        if (isInvasion) range = Math.max(range, 110.0);
+        boolean guardY = !mob.isPersistenceRequired() && !isInvasion;
         LivingEntity cur = mob.getTarget();
         // Stone golems hunt tanks first (tank weakness, v2.9).
         if (mob instanceof StoneGolem) {
@@ -186,6 +190,15 @@ public final class UndeadLegion {
                     .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
         }
 
+        @Override
+        protected boolean isSunSensitive() {
+            return !getTags().contains(INVASION_TAG);
+        }
+
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
+
         @Nullable
         @Override
         public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
@@ -228,6 +241,15 @@ public final class UndeadLegion {
                     .add(Attributes.MAX_HEALTH, 16.0)
                     .add(Attributes.MOVEMENT_SPEED, 0.25)
                     .add(Attributes.FOLLOW_RANGE, 64.0);
+        }
+
+        @Override
+        protected boolean isSunBurnTick() {
+            return !getTags().contains(INVASION_TAG) && super.isSunBurnTick();
+        }
+
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
         }
 
         /** Vanilla would swap in bow/melee goals on equip change; we run our own volley goal. */
@@ -726,6 +748,15 @@ public final class UndeadLegion {
                     .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
         }
 
+        @Override
+        protected boolean isSunSensitive() {
+            return !getTags().contains(INVASION_TAG);
+        }
+
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
+
         @Nullable
         @Override
         public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
@@ -861,17 +892,22 @@ public final class UndeadLegion {
             }
             if (--summonCooldown <= 0) {
                 summonCooldown = 100; // retry check every 5s
+                Player nearP = level().getNearestPlayer(this, 28.0);
                 boolean defendersNear = !level().getEntitiesOfClass(VillagerSoldierEntity.class,
                         getBoundingBox().inflate(28), LivingEntity::isAlive).isEmpty()
                         || !level().getEntitiesOfClass(Villager.class,
-                        getBoundingBox().inflate(28), LivingEntity::isAlive).isEmpty();
+                        getBoundingBox().inflate(28), LivingEntity::isAlive).isEmpty()
+                        || (nearP != null && !nearP.isCreative() && !nearP.isSpectator());
                 if (defendersNear && livingGolems() < 2) {
                     StoneGolem golem = VillagerSoldiers.STONE_GOLEM.get().create(sl);
                     if (golem != null) {
                         golem.setOwnerUuid(getUUID());
                         golem.moveTo(getX() + (random.nextDouble() - 0.5) * 4, getY(),
                                 getZ() + (random.nextDouble() - 0.5) * 4, getYRot(), 0);
+                        golem.finalizeSpawn(sl, sl.getCurrentDifficultyAt(golem.blockPosition()),
+                                MobSpawnType.MOB_SUMMONED, null, null);
                         golem.setPersistenceRequired();
+                        if (getTags().contains(INVASION_TAG)) golem.addTag(INVASION_TAG);
                         sl.addFreshEntity(golem);
                         sl.sendParticles(ParticleTypes.LARGE_SMOKE, golem.getX(), golem.getY() + 1,
                                 golem.getZ(), 30, 0.6, 1.0, 0.6, 0.05);
@@ -1043,6 +1079,11 @@ public final class UndeadLegion {
                     .add(Attributes.FOLLOW_RANGE, 64.0);
         }
 
+        @Override
+        protected boolean isSunBurnTick() {
+            return !getTags().contains(INVASION_TAG) && super.isSunBurnTick();
+        }
+
         /**
          * Sit on the skeleton horse like a player: vanilla Player overrides
          * this to -0.35 while the Entity default is 0, which left the rider
@@ -1051,6 +1092,10 @@ public final class UndeadLegion {
         @Override
         public double getMyRidingOffset() {
             return -0.35;
+        }
+
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
         }
 
         @Override
@@ -1257,6 +1302,15 @@ public final class UndeadLegion {
                     .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
         }
 
+        @Override
+        protected boolean isSunSensitive() {
+            return !getTags().contains(INVASION_TAG);
+        }
+
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
+
         @Nullable
         @Override
         public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
@@ -1312,21 +1366,28 @@ public final class UndeadLegion {
                     counterTarget = null;
                 }
             }
-            // Half health: roar and summon 2 infantry, once.
+            // Half health: roar and summon shieldbearer + berserker, once.
             if (!summoned && !isConverting() && getHealth() <= getMaxHealth() * 0.5f
                     && level() instanceof ServerLevel sl) {
                 summoned = true;
                 playSound(SoundEvents.RAVAGER_ROAR, 1.2f, 0.6f);
                 sl.sendParticles(ParticleTypes.ANGRY_VILLAGER, getX(), getY() + 2.1, getZ(),
                         10, 0.5, 0.3, 0.5, 0.05);
-                for (int i = 0; i < 2; i++) {
-                    ZombieInfantry inf = VillagerSoldiers.ZOMBIE_INFANTRY.get().create(sl);
-                    if (inf == null) continue;
+                EntityType<? extends Mob>[] reinforcements = new EntityType[]{
+                        VillagerSoldiers.ZOMBIE_SHIELDBEARER.get(),
+                        VillagerSoldiers.ZOMBIE_BERSERKER.get()
+                };
+                for (EntityType<? extends Mob> rt : reinforcements) {
+                    Mob mob = rt.create(sl);
+                    if (mob == null) continue;
                     double a = random.nextDouble() * Math.PI * 2;
-                    inf.moveTo(getX() + Math.cos(a) * 2.0, getY(), getZ() + Math.sin(a) * 2.0,
+                    mob.moveTo(getX() + Math.cos(a) * 2.0, getY(), getZ() + Math.sin(a) * 2.0,
                             random.nextFloat() * 360, 0);
-                    inf.setPersistenceRequired();
-                    sl.addFreshEntity(inf);
+                    mob.finalizeSpawn(sl, sl.getCurrentDifficultyAt(mob.blockPosition()),
+                            MobSpawnType.MOB_SUMMONED, null, null);
+                    mob.setPersistenceRequired();
+                    if (getTags().contains(INVASION_TAG)) mob.addTag(INVASION_TAG);
+                    sl.addFreshEntity(mob);
                 }
             }
         }
@@ -1398,6 +1459,26 @@ public final class UndeadLegion {
         }
 
         @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
+
+        @Override
+        public void reassessWeaponGoal() {
+        }
+
+        @Nullable
+        @Override
+        public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
+                                            MobSpawnType reason, @Nullable SpawnGroupData data,
+                                            @Nullable CompoundTag tag) {
+            SpawnGroupData d = super.finalizeSpawn(level, diff, reason, data, tag);
+            if (getAttribute(Attributes.ATTACK_DAMAGE) != null) {
+                getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(6.0);
+            }
+            return d;
+        }
+
+        @Override
         public void startSeenByPlayer(ServerPlayer player) {
             super.startSeenByPlayer(player);
             bossBar.addPlayer(player);
@@ -1438,7 +1519,10 @@ public final class UndeadLegion {
                 double a = random.nextDouble() * Math.PI * 2;
                 mob.moveTo(getX() + Math.cos(a) * 3.0, getY(), getZ() + Math.sin(a) * 3.0,
                         random.nextFloat() * 360, 0);
+                mob.finalizeSpawn(sl, sl.getCurrentDifficultyAt(mob.blockPosition()),
+                        MobSpawnType.MOB_SUMMONED, null, null);
                 mob.setPersistenceRequired();
+                if (getTags().contains(INVASION_TAG)) mob.addTag(INVASION_TAG);
                 sl.addFreshEntity(mob);
                 sl.sendParticles(ParticleTypes.SOUL, mob.getX(), mob.getY() + 1.0, mob.getZ(),
                         12, 0.4, 0.6, 0.4, 0.03);
@@ -1507,8 +1591,10 @@ public final class UndeadLegion {
                     horse.discard();
                 }
                 if (phase == 3) {
-                    getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.36);
-                    getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(10.0);
+                    double curSpd = getAttribute(Attributes.MOVEMENT_SPEED).getBaseValue();
+                    getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(Math.max(0.36, curSpd * 1.15));
+                    double curDmg = getAttribute(Attributes.ATTACK_DAMAGE).getBaseValue();
+                    getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(Math.max(10.0, curDmg + 2.5));
                     addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 20 * 60, 0));
                     if (!priestSummoned) {
                         priestSummoned = true;
@@ -1538,8 +1624,15 @@ public final class UndeadLegion {
             // Summons (capped so the arena cannot flood).
             if (--summonCooldown <= 0) {
                 summonCooldown = phase == 3 ? 400 : 500;
-                if (allyCount(48) < 12)
-                    summon(sl, VillagerSoldiers.ZOMBIE_INFANTRY.get(), 2);
+                if (allyCount(48) < 16) {
+                    List<EntityType<? extends Mob>> pool = List.of(
+                            VillagerSoldiers.ZOMBIE_BERSERKER.get(),
+                            VillagerSoldiers.ZOMBIE_SHIELDBEARER.get(),
+                            VillagerSoldiers.ZOMBIE_HALBERDIER.get(),
+                            VillagerSoldiers.ZOMBIE_PLAGUEBEARER.get());
+                    summon(sl, pool.get(random.nextInt(pool.size())), 1);
+                    summon(sl, pool.get(random.nextInt(pool.size())), 1);
+                }
             }
             // Wither nova from phase 2, telegraphed for 1s.
             if (phase >= 2) {
@@ -1642,6 +1735,10 @@ public final class UndeadLegion {
 
         @Override
         protected boolean isSunSensitive() { return false; }
+
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
 
         @Nullable
         @Override
@@ -1754,6 +1851,15 @@ public final class UndeadLegion {
                     .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
         }
 
+        @Override
+        protected boolean isSunSensitive() {
+            return !getTags().contains(INVASION_TAG);
+        }
+
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
+
         @Nullable
         @Override
         public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
@@ -1830,6 +1936,15 @@ public final class UndeadLegion {
                     .add(Attributes.ARMOR, 1.0)
                     .add(Attributes.FOLLOW_RANGE, 44.0)
                     .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Override
+        protected boolean isSunSensitive() {
+            return !getTags().contains(INVASION_TAG);
+        }
+
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
         }
 
         @Nullable
@@ -1942,6 +2057,10 @@ public final class UndeadLegion {
         @Override
         protected boolean isSunSensitive() { return false; }
 
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
+
         @Nullable
         @Override
         public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
@@ -2034,6 +2153,10 @@ public final class UndeadLegion {
         @Override
         protected boolean isSunSensitive() { return false; }
 
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
+
         @Nullable
         @Override
         public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
@@ -2106,6 +2229,10 @@ public final class UndeadLegion {
         @Override
         protected boolean isSunSensitive() { return false; }
 
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
+
         @Nullable
         @Override
         public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
@@ -2172,6 +2299,15 @@ public final class UndeadLegion {
                     .add(Attributes.ARMOR, 2.0)
                     .add(Attributes.FOLLOW_RANGE, 44.0)
                     .add(Attributes.SPAWN_REINFORCEMENTS_CHANCE, 0.0);
+        }
+
+        @Override
+        protected boolean isSunSensitive() {
+            return !getTags().contains(INVASION_TAG);
+        }
+
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
         }
 
         @Nullable
@@ -2290,6 +2426,10 @@ public final class UndeadLegion {
         @Override
         protected boolean isSunSensitive() { return false; }
 
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
+
         @Nullable
         @Override
         public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
@@ -2387,6 +2527,10 @@ public final class UndeadLegion {
         @Override
         public boolean fireImmune() { return true; }
 
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
+
         @Nullable
         @Override
         public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance diff,
@@ -2469,6 +2613,10 @@ public final class UndeadLegion {
 
         @Override
         public boolean canFreeze() { return false; }
+
+        @Override
+        protected void populateDefaultEquipmentSlots(net.minecraft.util.RandomSource random, DifficultyInstance diff) {
+        }
 
         @Nullable
         @Override
