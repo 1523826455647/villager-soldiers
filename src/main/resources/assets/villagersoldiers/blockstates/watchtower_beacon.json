@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "alert_level=0": {
+      "model": "villagersoldiers:block/watchtower_beacon"
+    },
+    "alert_level=1": {
+      "model": "villagersoldiers:block/watchtower_beacon_alert"
+    },
+    "alert_level=2": {
+      "model": "villagersoldiers:block/watchtower_beacon_critical"
+    }
+  }
+}

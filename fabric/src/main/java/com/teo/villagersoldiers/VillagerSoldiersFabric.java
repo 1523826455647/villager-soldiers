@@ -26,6 +26,7 @@ public class VillagerSoldiersFabric implements ModInitializer {
         VillageLifeHandler.register();
         RoutResolution.register();
         FortressVillage.register();
+        com.teo.villagersoldiers.world.WatchtowerStructure.register();
         LOGGER.info("[VillagerSoldiers] Fabric init complete");
     }
 }
