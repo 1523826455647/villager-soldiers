@@ -143,5 +143,7 @@
   "entity.villagersoldiers.zombie_cinder": "Zombie Cinder",
   "item.villagersoldiers.zombie_cinder_spawn_egg": "Zombie Cinder Spawn Egg",
   "entity.villagersoldiers.zombie_frostbitten": "Zombie Frostbitten",
-  "item.villagersoldiers.zombie_frostbitten_spawn_egg": "Zombie Frostbitten Spawn Egg"
+  "item.villagersoldiers.zombie_frostbitten_spawn_egg": "Zombie Frostbitten Spawn Egg",
+  "bossbar.villagersoldiers.blood_moon_wave": "Blood Moon Invasion · Wave %s/%s (%s remaining)",
+  "bossbar.villagersoldiers.blood_moon_rest": "Blood Moon Respite · Wave %s/%s in %ss"
 }

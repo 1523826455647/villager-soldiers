@@ -143,5 +143,7 @@
   "entity.villagersoldiers.zombie_cinder": "焦灼焰尸",
   "item.villagersoldiers.zombie_cinder_spawn_egg": "焦灼焰尸刷怪蛋",
   "entity.villagersoldiers.zombie_frostbitten": "寒霜冻尸",
-  "item.villagersoldiers.zombie_frostbitten_spawn_egg": "寒霜冻尸刷怪蛋"
+  "item.villagersoldiers.zombie_frostbitten_spawn_egg": "寒霜冻尸刷怪蛋",
+  "bossbar.villagersoldiers.blood_moon_wave": "血月入侵 · 第 %s/%s 波（剩余 %s）",
+  "bossbar.villagersoldiers.blood_moon_rest": "血月休整 · 第 %s/%s 波将在 %s 秒后抵达"
 }

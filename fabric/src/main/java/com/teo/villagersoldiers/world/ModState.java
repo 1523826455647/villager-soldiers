@@ -63,6 +63,8 @@ public final class ModState extends SavedData {
     public int villagersAtStart;
     /** Current wave, 0-based. */
     public int waveIndex;
+    /** Total mobs spawned in the current wave (for boss bar progress). */
+    public int waveInitialCount;
     /** Game time when the next wave spawns (0 = currently fighting). */
     public long restUntil;
     /** Game time when the current invasion started. */
@@ -112,6 +114,7 @@ public final class ModState extends SavedData {
         tag.putInt("soldiersAtStart", soldiersAtStart);
         tag.putInt("villagersAtStart", villagersAtStart);
         tag.putInt("waveIndex", waveIndex);
+        tag.putInt("waveInitialCount", waveInitialCount);
         tag.putLong("restUntil", restUntil);
         tag.putLong("invasionStartTime", invasionStartTime);
 
@@ -161,6 +164,9 @@ public final class ModState extends SavedData {
                 // Skip malformed UUIDs rather than failing the whole load.
             }
         }
+        state.waveInitialCount = tag.contains("waveInitialCount", Tag.TAG_INT)
+                ? Math.max(1, tag.getInt("waveInitialCount"))
+                : Math.max(1, state.waveMembers.size());
 
         state.lastInvasionDay = tag.contains("lastInvasionDay", Tag.TAG_LONG)
                 ? tag.getLong("lastInvasionDay") : -1;
