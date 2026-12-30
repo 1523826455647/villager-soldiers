@@ -107,7 +107,7 @@ public final class FortressVillage {
             this.farms = farms; this.barracks = barracks; this.smithy = smithy;
             this.church = church; this.market = market; this.towers = towers; this.supply = supply;
         }
-        int r() { return span / 2; }
+        public int r() { return span / 2; }
         /** Core classes covered by barracks replenishment: swords, archers, patrols, healers. */
         public int[] coreComposition() {
             return switch (this) {
@@ -324,7 +324,7 @@ public final class FortressVillage {
         return false;
     }
 
-    private static boolean isSuitableBiome(String biome) {
+    public static boolean isSuitableBiome(String biome) {
         if (biome.isEmpty()) return false;
         if (biome.contains("ocean") || biome.contains("river") || biome.contains("beach")
                 || biome.contains("swamp") || biome.contains("mangrove") || biome.contains("peaks")
@@ -594,6 +594,7 @@ public final class FortressVillage {
         for (ServerPlayer p : level.players())
             if (p.blockPosition().closerThan(job.center, 256))
                 p.sendSystemMessage(Component.literal("A fortified citadel village stands at " + job.center.toShortString()));
+        WatchtowerStructure.queueCompanionOutposts(level, job.size, job.center);
     }
 
     // ------------------------------------------------------------- populate

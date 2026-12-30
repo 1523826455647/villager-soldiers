@@ -91,6 +91,7 @@ public class ClientInit implements ClientModInitializer {
         // Cutout render layers for transparent/non-full custom blocks (Fabric requires explicit registration).
         BlockRenderLayerMap.INSTANCE.putBlock(Reg.PORTCULLIS, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(Reg.FORTRESS_LAMP, RenderType.cutout());
+        BlockRenderLayerMap.INSTANCE.putBlock(Reg.WATCHTOWER_BEACON, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(Reg.CHEVAL, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(Reg.IRON_CHEVAL, RenderType.cutout());
         BlockRenderLayerMap.INSTANCE.putBlock(Reg.DIAMOND_CHEVAL, RenderType.cutout());

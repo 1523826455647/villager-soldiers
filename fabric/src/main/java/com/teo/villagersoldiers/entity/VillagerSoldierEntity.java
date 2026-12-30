@@ -132,6 +132,8 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     private final SimpleContainer inventory = new SimpleContainer(INV_SIZE);
     private BlockPos guardPos;
     private BlockPos barracksPos;
+    private boolean elevatedPostCache = false;
+    private int elevatedPostCheckTick = -100;
     private UUID ownerUuid;
     private UUID hostilePlayerUuid;
 
@@ -245,9 +247,9 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     public int getPoseFlags() { return entityData.get(DATA_POSE); }
     public SimpleContainer getInventory() { return inventory; }
     public BlockPos getGuardPos() { return guardPos != null ? guardPos : blockPosition(); }
-    public void setGuardPos(BlockPos pos) { this.guardPos = pos; }
+    public void setGuardPos(BlockPos pos) { this.guardPos = pos; this.elevatedPostCheckTick = -100; }
     public BlockPos getBarracksPos() { return barracksPos; }
-    public void bindBarracks(BlockPos pos) { this.barracksPos = pos; }
+    public void bindBarracks(BlockPos pos) { this.barracksPos = pos; this.elevatedPostCheckTick = -100; }
     public UUID getOwnerUuid() { return ownerUuid; }
     public UUID getOwnerUUID() { return ownerUuid; }
     public void setOwnerUuid(UUID uuid) { this.ownerUuid = uuid; }
@@ -266,9 +268,75 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         // re-applies the same mode after setGuardPos(), and anchoring
         // there would move the post to the promotion spot.
         if (mode != old && (mode == MODE_GUARD || mode == MODE_PATROL)) guardPos = blockPosition();
+        elevatedPostCheckTick = -100;
         pursuitTicks = 0;
         lastEnemyPos = null;
         if (!level().isClientSide) getNavigation().stop();
+    }
+
+    private boolean isRangedWallDefender() {
+        return soldierClass == SoldierClass.ARCHER || soldierClass == SoldierClass.CROSSBOWMAN;
+    }
+
+    @Override
+    public int getMaxFallDistance() {
+        if (isRangedWallDefender()) return 1;
+        return super.getMaxFallDistance();
+    }
+
+    private boolean isElevatedGuardPost() {
+        if (level().isClientSide) return false;
+        if (tickCount - elevatedPostCheckTick < 40 && elevatedPostCheckTick >= 0) return elevatedPostCache;
+        elevatedPostCheckTick = tickCount;
+        BlockPos g = getGuardPos();
+        if (barracksPos != null && g.getY() >= barracksPos.getY() + 3) {
+            return elevatedPostCache = true;
+        }
+        boolean foundDrop = false;
+        outer:
+        for (int sx = -1; sx <= 1; sx++) {
+            for (int sz = -1; sz <= 1; sz++) {
+                if (sx == 0 && sz == 0) continue;
+                for (int d = 1; d <= 5; d++) {
+                    BlockPos p = g.offset(sx * d, 0, sz * d);
+                    boolean blocked = !level().getBlockState(p).getCollisionShape(level(), p).isEmpty()
+                            && !level().getBlockState(p.above()).getCollisionShape(level(), p.above()).isEmpty();
+                    if (blocked) break;
+                    if (d >= 2
+                            && level().getBlockState(p.below()).getCollisionShape(level(), p.below()).isEmpty()
+                            && level().getBlockState(p.below(2)).getCollisionShape(level(), p.below(2)).isEmpty()
+                            && level().getBlockState(p.below(3)).getCollisionShape(level(), p.below(3)).isEmpty()) {
+                        for (int dy = 4; dy <= 24; dy++) {
+                            BlockPos floor = g.offset(sx * d, -dy, sz * d);
+                            if (floor.getY() <= level().getMinBuildHeight()) break;
+                            if (!level().getBlockState(floor).getCollisionShape(level(), floor).isEmpty()) {
+                                if (level().getBlockState(floor.above()).getCollisionShape(level(), floor.above()).isEmpty()
+                                        && level().getBlockState(floor.above(2)).getCollisionShape(level(), floor.above(2)).isEmpty()) {
+                                    foundDrop = true;
+                                    break outer;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return elevatedPostCache = foundDrop;
+    }
+
+    private boolean shouldHoldElevation(@Nullable LivingEntity t) {
+        if (getMode() == MODE_STAY) return true;
+        if (t != null && getY() - t.getY() >= 2.0) return true;
+        return getMode() == MODE_GUARD && isElevatedGuardPost();
+    }
+
+    private boolean pathStaysElevated(@Nullable Path path, int minAllowedY) {
+        if (path == null || !path.canReach()) return false;
+        for (int i = 0; i < path.getNodeCount(); i++) {
+            if (path.getNode(i).y < minAllowedY) return false;
+        }
+        return true;
     }
 
     /**
@@ -1474,9 +1542,11 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         }
     }
 
-    private void receiveAlarm(LivingEntity enemy) {
+    public void receiveAlarm(LivingEntity enemy) {
         if (enemy == null || !enemy.isAlive() || isTargetIgnored(enemy)) return;
         if (isPurifiable(enemy) && priestNearby(enemy)) return;
+        boolean elevatedRanged = isRangedWallDefender() && isElevatedGuardPost();
+        if (elevatedRanged && !canShootTarget(enemy) && distanceToSqr(enemy) > 34.0 * 34.0) return;
         if (distanceToSqr(enemy) <= 28.0 * 28.0) {
             if (!isReachableThreat(enemy)) return;
         } else {
@@ -1487,7 +1557,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         }
         setTarget(enemy);
         alarmTargetUuid = enemy.getUUID();
-        alarmLeashTicks = 600;
+        alarmLeashTicks = elevatedRanged ? 0 : 600;
         alarmCooldown = 200;
     }
 
@@ -2314,10 +2384,34 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         Vec3 aimMid = new Vec3(target.getX(), target.getY(0.50), target.getZ());
         Vec3 aimHigh = new Vec3(target.getX(), target.getY(0.75), target.getZ());
         Vec3 eye = new Vec3(standPos.getX() + 0.5, standPos.getY() + getEyeHeight() - 0.1, standPos.getZ() + 0.5);
-        return canClearHit(eye, aimMid) || canClearHit(eye, aimHigh);
+        if (canClearHit(eye, aimMid) || canClearHit(eye, aimHigh)) return true;
+        double hdx = target.getX() - (standPos.getX() + 0.5);
+        double hdz = target.getZ() - (standPos.getZ() + 0.5);
+        double hlen = Math.sqrt(hdx * hdx + hdz * hdz);
+        double hx = hlen > 1e-4 ? hdx / hlen : 0.0;
+        double hz = hlen > 1e-4 ? hdz / hlen : 0.0;
+        Vec3[] cands = {
+                eye.add(0, 0.45, 0),
+                eye.add(hx * 0.85, 0.15, hz * 0.85),
+                eye.add(hx * 1.15, 0.35, hz * 1.15),
+                eye.add(hx * 1.15, -0.15, hz * 1.15)
+        };
+        for (Vec3 cand : cands) {
+            boolean pathClear = true;
+            for (int s = 1; s <= 4; s++) {
+                if (!isParapetOrPermeable(BlockPos.containing(eye.lerp(cand, s * 0.25)))) {
+                    pathClear = false;
+                    break;
+                }
+            }
+            if (pathClear && isOpenPoint(cand) && (canClearHit(cand, aimMid) || canClearHit(cand, aimHigh))) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    private @Nullable Path findFiringPath(LivingEntity target) {
+    private @Nullable Path findFiringPath(LivingEntity target, boolean stayElevated, int minAllowedY) {
         double hdx = target.getX() - getX();
         double hdz = target.getZ() - getZ();
         double hlen = Math.sqrt(hdx * hdx + hdz * hdz);
@@ -2327,16 +2421,27 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         double px = -hz;
         double pz = hx;
         int baseY = blockPosition().getY();
-        for (int fwd : new int[]{0, 2}) {
-            for (int lat : new int[]{2, -2, 1, -1, 3, -3, 4, -4}) {
+        int[] fwds = stayElevated ? new int[]{0, 1, -1, 2} : new int[]{0, 2};
+        int[] lats = stayElevated
+                ? new int[]{1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6}
+                : new int[]{2, -2, 1, -1, 3, -3, 4, -4};
+        BlockPos guard = getGuardPos();
+        for (int fwd : fwds) {
+            for (int lat : lats) {
                 int cx = (int) Math.floor(getX() + px * lat + hx * fwd);
                 int cz = (int) Math.floor(getZ() + pz * lat + hz * fwd);
                 for (int dy : new int[]{0, 1, -1}) {
-                    BlockPos p = new BlockPos(cx, baseY + dy, cz);
+                    int cy = baseY + dy;
+                    if (stayElevated && cy < minAllowedY) continue;
+                    BlockPos p = new BlockPos(cx, cy, cz);
+                    if (stayElevated && getMode() == MODE_GUARD && p.distSqr(guard) > 100.0) continue;
                     if (!isWalkableStandPos(p)) continue;
                     if (canShootFromPos(p, target)) {
                         Path path = getNavigation().createPath(p, 0);
-                        if (path != null && path.canReach()) return path;
+                        if (path != null && path.canReach()
+                                && (!stayElevated || pathStaysElevated(path, minAllowedY))) {
+                            return path;
+                        }
                     }
                     break;
                 }
@@ -2345,9 +2450,43 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         return null;
     }
 
-    private void repositionForShot(LivingEntity target, double speed) {
-        Path vantage = findFiringPath(target);
+    private @Nullable Path findElevatedEdgeApproach(LivingEntity target, int minAllowedY) {
+        double hdx = target.getX() - getX();
+        double hdz = target.getZ() - getZ();
+        double hlen = Math.sqrt(hdx * hdx + hdz * hdz);
+        if (hlen < 1e-4) return null;
+        double hx = hdx / hlen;
+        double hz = hdz / hlen;
+        int baseY = blockPosition().getY();
+        BlockPos guard = getGuardPos();
+        for (int fwd = 4; fwd >= 1; fwd--) {
+            int cx = (int) Math.floor(getX() + hx * fwd);
+            int cz = (int) Math.floor(getZ() + hz * fwd);
+            for (int dy : new int[]{0, 1, -1}) {
+                int cy = baseY + dy;
+                if (cy < minAllowedY) continue;
+                BlockPos p = new BlockPos(cx, cy, cz);
+                if (getMode() == MODE_GUARD && p.distSqr(guard) > 64.0) continue;
+                if (!isWalkableStandPos(p)) continue;
+                Path path = getNavigation().createPath(p, 0);
+                if (pathStaysElevated(path, minAllowedY)) return path;
+            }
+        }
+        return null;
+    }
+
+    private void repositionForShot(LivingEntity target, double speed, boolean stayElevated) {
+        if (getMode() == MODE_STAY) {
+            getNavigation().stop();
+            return;
+        }
+        int minAllowedY = Math.min(blockPosition().getY(), getGuardPos().getY()) - 1;
+        if (target != null && getY() - target.getY() >= 2.0) {
+            minAllowedY = Math.max(minAllowedY, blockPosition().getY() - 1);
+        }
+        Path vantage = findFiringPath(target, stayElevated, minAllowedY);
         if (vantage != null) getNavigation().moveTo(vantage, speed);
+        else if (stayElevated) getNavigation().stop();
         else getNavigation().moveTo(target, speed);
     }
 
@@ -2361,14 +2500,15 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     class ArcherGoal extends Goal {
         private int shootCooldown = 0;
         private int repathTicks = 0;
+        private int wallBlockedTicks = 0;
         ArcherGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
         @Override public boolean requiresUpdateEveryTick() { return true; }
         @Override public boolean canUse() {
             LivingEntity t = getTarget();
             return t != null && t.isAlive() && eatingTicks <= 0;
         }
-        @Override public void start() { repathTicks = 0; }
-        @Override public void stop() { repathTicks = 0; }
+        @Override public void start() { repathTicks = 0; wallBlockedTicks = 0; }
+        @Override public void stop() { repathTicks = 0; wallBlockedTicks = 0; }
         @Override public void tick() {
             LivingEntity t = getTarget();
             if (t == null) return;
@@ -2378,9 +2518,12 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             if (repathTicks > 0) repathTicks--;
             Vec3 shotOrigin = findRangedShotOrigin(t);
             boolean canShoot = shotOrigin != null;
-            boolean elevated = getY() - t.getY() >= 2.5;
+            boolean stayElevated = shouldHoldElevation(t);
             boolean longbow = hasLongbow();
-            boolean shouldKite = !elevated && ((canShoot && dist < 8) || dist < 4.5);
+            boolean shouldKite = !stayElevated && ((canShoot && dist < 8) || dist < 4.5);
+            if (canShoot) {
+                wallBlockedTicks = 0;
+            }
             if (shouldKite) {
                 if (repathTicks <= 0 || getNavigation().isDone()) {
                     Vec3 away = position().subtract(t.position()).normalize().scale(8).add(position());
@@ -2393,12 +2536,35 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                     repathTicks = 10;
                 }
             } else if (!canShoot) {
-                if (repathTicks <= 0 || getNavigation().isDone()) {
-                    repositionForShot(t, 1.15);
+                if (stayElevated) {
+                    wallBlockedTicks++;
+                    if (wallBlockedTicks >= 40) {
+                        ignoreTarget(t.getUUID(), 120L);
+                        setTarget(null);
+                        wallBlockedTicks = 0;
+                        getNavigation().stop();
+                        return;
+                    }
+                }
+                if (getMode() == MODE_STAY) {
+                    getNavigation().stop();
+                } else if (repathTicks <= 0 || getNavigation().isDone()) {
+                    repositionForShot(t, 1.15, stayElevated);
                     repathTicks = 10;
                 }
             } else if (dist > (longbow ? 30 : 22)) {
-                if (repathTicks <= 0 || getNavigation().isDone()) {
+                if (getMode() == MODE_STAY) {
+                    getNavigation().stop();
+                } else if (stayElevated) {
+                    if (repathTicks <= 0 || getNavigation().isDone()) {
+                        int minY = Math.max(Math.min(blockPosition().getY(), getGuardPos().getY()) - 1,
+                                getY() - t.getY() >= 2.0 ? blockPosition().getY() - 1 : level().getMinBuildHeight());
+                        Path edge = findElevatedEdgeApproach(t, minY);
+                        if (edge != null) getNavigation().moveTo(edge, 1.1);
+                        else getNavigation().stop();
+                        repathTicks = 10;
+                    }
+                } else if (repathTicks <= 0 || getNavigation().isDone()) {
                     getNavigation().moveTo(t, 1.1);
                     repathTicks = 10;
                 }
@@ -2500,6 +2666,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         private int burstLeft = 0;
         private int burstDelay = 0;
         private int repathTicks = 0;
+        private int wallBlockedTicks = 0;
         private LivingEntity cachedTarget = null;
         private int cacheTicks = 0;
         CrossbowGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
@@ -2509,8 +2676,8 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             if (carriedArrows() <= 0 && supplyCooldown <= 0 && findSupplyCrate() != null) return false;
             return pickTarget() != null;
         }
-        @Override public void start() { repathTicks = 0; }
-        @Override public void stop() { repathTicks = 0; burstDelay = 0; }
+        @Override public void start() { repathTicks = 0; wallBlockedTicks = 0; }
+        @Override public void stop() { repathTicks = 0; burstDelay = 0; wallBlockedTicks = 0; }
         private LivingEntity pickTarget() {
             LivingEntity cur = getTarget();
             if (cur instanceof Player hp && isHostileTo(hp) && hp.isAlive()) return hp;
@@ -2529,7 +2696,17 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                     if (bestFallback == null || e.getHealth() > bestFallback.getHealth()) bestFallback = e;
                 }
             }
-            LivingEntity best = bestVisible != null ? bestVisible : bestFallback;
+            LivingEntity best = bestVisible;
+            if (best == null && bestFallback != null) {
+                boolean holdWall = getMode() == MODE_STAY || (getMode() == MODE_GUARD && isElevatedGuardPost());
+                if (holdWall && getY() - bestFallback.getY() >= 2.0) {
+                    if (getMode() != MODE_STAY && findFiringPath(bestFallback, true, blockPosition().getY() - 1) != null) {
+                        best = bestFallback;
+                    }
+                } else {
+                    best = bestFallback;
+                }
+            }
             cachedTarget = best;
             if (best != null) setTarget(best);
             return best;
@@ -2586,8 +2763,11 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             if (repathTicks > 0) repathTicks--;
             Vec3 shotOrigin = findRangedShotOrigin(t);
             boolean canShoot = shotOrigin != null;
-            boolean elevated = getY() - t.getY() >= 2.5;
-            boolean shouldKite = !elevated && ((canShoot && dist < 12) || dist < 4.5);
+            boolean stayElevated = shouldHoldElevation(t);
+            boolean shouldKite = !stayElevated && ((canShoot && dist < 12) || dist < 4.5);
+            if (canShoot) {
+                wallBlockedTicks = 0;
+            }
             if (shouldKite) {
                 if (repathTicks <= 0 || getNavigation().isDone()) {
                     Vec3 away = position().subtract(t.position()).normalize().scale(16).add(position());
@@ -2600,12 +2780,36 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                     repathTicks = 10;
                 }
             } else if (!canShoot) {
-                if (repathTicks <= 0 || getNavigation().isDone()) {
-                    repositionForShot(t, 1.15);
+                if (stayElevated) {
+                    wallBlockedTicks++;
+                    if (wallBlockedTicks >= 40) {
+                        ignoreTarget(t.getUUID(), 120L);
+                        cachedTarget = null;
+                        setTarget(null);
+                        wallBlockedTicks = 0;
+                        getNavigation().stop();
+                        return;
+                    }
+                }
+                if (getMode() == MODE_STAY) {
+                    getNavigation().stop();
+                } else if (repathTicks <= 0 || getNavigation().isDone()) {
+                    repositionForShot(t, 1.15, stayElevated);
                     repathTicks = 10;
                 }
             } else if (dist > 28) {
-                if (repathTicks <= 0 || getNavigation().isDone()) {
+                if (getMode() == MODE_STAY) {
+                    getNavigation().stop();
+                } else if (stayElevated) {
+                    if (repathTicks <= 0 || getNavigation().isDone()) {
+                        int minY = Math.max(Math.min(blockPosition().getY(), getGuardPos().getY()) - 1,
+                                getY() - t.getY() >= 2.0 ? blockPosition().getY() - 1 : level().getMinBuildHeight());
+                        Path edge = findElevatedEdgeApproach(t, minY);
+                        if (edge != null) getNavigation().moveTo(edge, 1.1);
+                        else getNavigation().stop();
+                        repathTicks = 10;
+                    }
+                } else if (repathTicks <= 0 || getNavigation().isDone()) {
                     getNavigation().moveTo(t, 1.1);
                     repathTicks = 10;
                 }
@@ -2687,7 +2891,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                 double closeRange = soldierClass == SoldierClass.KNIGHT ? 14 : 22;
                 if (!canShoot) {
                     if (repathTicks <= 0 || getNavigation().isDone()) {
-                        repositionForShot(t, 1.15);
+                        repositionForShot(t, 1.15, false);
                         repathTicks = 10;
                     }
                 } else if (dist > closeRange) {
@@ -3550,6 +3754,11 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             if (retreating || eatingTicks > 0 || isNonCombat()) return false;
             if (getMode() != MODE_GUARD && getMode() != MODE_PATROL) return false;
             if (getTarget() != null || pursuitTicks <= 0 || lastEnemyPos == null) return false;
+            if (isRangedWallDefender() && (isElevatedGuardPost() || getY() - lastEnemyPos.y >= 2.0)) {
+                pursuitTicks = 0;
+                lastEnemyPos = null;
+                return false;
+            }
             double dx = lastEnemyPos.x - getX(), dz = lastEnemyPos.z - getZ();
             double horizDistSqr = dx * dx + dz * dz;
             if (horizDistSqr <= 25.0 && Math.abs(lastEnemyPos.y - navMob().getY()) >= 2.5) return false;
@@ -3632,9 +3841,11 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         }
         @Override public void tick() {
             BlockPos g = getGuardPos();
-            double radius = getMode() == MODE_PATROL
-                    ? (level().isDay() ? 32 : 12)
-                    : (soldierClass == SoldierClass.CAVALRY ? 16 : 8);
+            boolean elevatedRanged = isRangedWallDefender() && isElevatedGuardPost();
+            double radius = elevatedRanged ? 3.0
+                    : (getMode() == MODE_PATROL
+                        ? (level().isDay() ? 32 : 12)
+                        : (soldierClass == SoldierClass.CAVALRY ? 16 : 8));
             if (distanceToSqr(Vec3.atCenterOf(g)) > (radius + 6) * (radius + 6)) {
                 if (isPassenger()) steerMountToward(Vec3.atCenterOf(g), 0.3);
                 else navMob().getNavigation().moveTo(g.getX() + 0.5, g.getY(), g.getZ() + 0.5, 1.1);
@@ -3655,6 +3866,21 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             if (navMob().getNavigation().isDone()) {
                 if (wait-- > 0) return;
                 wait = 60 + random.nextInt(120);
+                if (elevatedRanged) {
+                    for (int attempt = 0; attempt < 6; attempt++) {
+                        double a = random.nextDouble() * Math.PI * 2;
+                        double r = 0.5 + random.nextDouble() * (radius - 0.5);
+                        BlockPos cand = BlockPos.containing(g.getX() + 0.5 + Math.cos(a) * r, g.getY(),
+                                g.getZ() + 0.5 + Math.sin(a) * r);
+                        if (!isWalkableStandPos(cand)) continue;
+                        Path p = navMob().getNavigation().createPath(cand, 0);
+                        if (pathStaysElevated(p, g.getY() - 1)) {
+                            navMob().getNavigation().moveTo(p, 0.8);
+                            break;
+                        }
+                    }
+                    return;
+                }
                 double a = random.nextDouble() * Math.PI * 2;
                 double r = random.nextDouble() * radius;
                 navMob().getNavigation().moveTo(g.getX() + 0.5 + Math.cos(a) * r, g.getY(),

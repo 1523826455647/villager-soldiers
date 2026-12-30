@@ -371,6 +371,11 @@ public final class ModEvents {
                 if (dead.getUUID().equals(s.getHostilePlayer())) s.setHostilePlayer(null);
             }
         }
+        if (victim instanceof VillagerSoldierEntity deadSoldier
+                && victim.level() instanceof ServerLevel sl) {
+            com.teo.villagersoldiers.block.WatchtowerBeaconBlockEntity.onNearbySoldierDeath(
+                    sl, deadSoldier.blockPosition(), deadSoldier.getName());
+        }
         if (!(source.getEntity() instanceof VillagerSoldierEntity soldier)) return;
         int xp;
         if (victim instanceof UndeadLegion.WitchMage) xp = 45;

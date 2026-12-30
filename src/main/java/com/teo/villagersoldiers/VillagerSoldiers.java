@@ -302,6 +302,17 @@ public class VillagerSoldiers {
                             com.teo.villagersoldiers.block.ArrowSlitBlockEntity::new,
                             ARROW_SLIT.get()).build(null));
 
+    // Watchtower Beacon: 3-tier early-warning radar brazier
+    public static final RegistryObject<Block> WATCHTOWER_BEACON = BLOCKS.register("watchtower_beacon",
+            com.teo.villagersoldiers.block.WatchtowerBeaconBlock::new);
+    public static final RegistryObject<Item> WATCHTOWER_BEACON_ITEM = ITEMS.register("watchtower_beacon",
+            () -> new BlockItem(WATCHTOWER_BEACON.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<com.teo.villagersoldiers.block.WatchtowerBeaconBlockEntity>> WATCHTOWER_BEACON_BE =
+            BLOCK_ENTITIES.register("watchtower_beacon",
+                    () -> BlockEntityType.Builder.of(
+                            com.teo.villagersoldiers.block.WatchtowerBeaconBlockEntity::new,
+                            WATCHTOWER_BEACON.get()).build(null));
+
     public static final RegistryObject<MenuType<com.teo.villagersoldiers.menu.ArrowTowerMenu>> ARROW_TOWER_MENU =
             MENUS.register("arrow_tower_menu", () -> IForgeMenuType.create(com.teo.villagersoldiers.menu.ArrowTowerMenu::new));
 
@@ -420,7 +431,7 @@ public class VillagerSoldiers {
             .icon(() -> new ItemStack(SOLDIER_EGG.get()))
             .displayItems((params, out) -> {
                 out.accept(SOLDIER_EGG.get()); out.accept(ARCHER_EGG.get());
-                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(PRIEST_EGG.get()); out.accept(CRAFTSMAN_EGG.get()); out.accept(MINER_EGG.get()); out.accept(FARMER_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get()); out.accept(DIAMOND_CHEVAL_ITEM.get()); out.accept(WALL_BRICK_ITEM.get()); out.accept(PORTCULLIS_ITEM.get()); out.accept(FORTRESS_GATE_ITEM.get()); out.accept(GATE_WINCH_ITEM.get()); out.accept(FORTRESS_LAMP_ITEM.get()); out.accept(ARROW_SLIT_ITEM.get());
+                out.accept(CAVALRY_EGG.get()); out.accept(HEALER_EGG.get()); out.accept(ELITE_EGG.get()); out.accept(PATROL_EGG.get()); out.accept(KNIGHT_EGG.get()); out.accept(AMMO_RUNNER_EGG.get()); out.accept(CROSSBOWMAN_EGG.get()); out.accept(PRIEST_EGG.get()); out.accept(CRAFTSMAN_EGG.get()); out.accept(MINER_EGG.get()); out.accept(FARMER_EGG.get()); out.accept(SUPPLY_CRATE_ITEM.get()); out.accept(BARRACKS_ITEM.get()); out.accept(ARROW_TOWER_ITEM.get()); out.accept(CHEVAL_ITEM.get()); out.accept(IRON_CHEVAL_ITEM.get()); out.accept(DIAMOND_CHEVAL_ITEM.get()); out.accept(WALL_BRICK_ITEM.get()); out.accept(PORTCULLIS_ITEM.get()); out.accept(FORTRESS_GATE_ITEM.get()); out.accept(GATE_WINCH_ITEM.get()); out.accept(FORTRESS_LAMP_ITEM.get()); out.accept(ARROW_SLIT_ITEM.get()); out.accept(WATCHTOWER_BEACON_ITEM.get());
                 out.accept(ZOMBIE_INFANTRY_EGG.get()); out.accept(SKELETON_CROSSBOWMAN_EGG.get());
                 out.accept(WITCH_PRIEST_EGG.get()); out.accept(CREEPER_BOMBER_EGG.get());
                 out.accept(SKELETON_RIDER_EGG.get()); out.accept(SPIDER_SCOUT_EGG.get());
@@ -460,11 +471,15 @@ public class VillagerSoldiers {
         MinecraftForge.EVENT_BUS.addListener(VillageLifeHandler::onEntityJoin);
         MinecraftForge.EVENT_BUS.addListener(WildMonsterSpawner::onServerTick);
         MinecraftForge.EVENT_BUS.addListener(FortressVillage::onServerTick);
-        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.server.ServerStoppingEvent e) ->
-                FortressVillage.resetRuntime());
+        MinecraftForge.EVENT_BUS.addListener(com.teo.villagersoldiers.world.WatchtowerStructure::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.server.ServerStoppingEvent e) -> {
+            FortressVillage.resetRuntime();
+            com.teo.villagersoldiers.world.WatchtowerStructure.resetRuntime();
+        });
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e) -> {
             InvasionManager.registerCommands(e.getDispatcher());
             FortressVillage.registerCommands(e.getDispatcher());
+            com.teo.villagersoldiers.world.WatchtowerStructure.registerCommands(e.getDispatcher());
         });
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> ClientSetup::init);
         LOGGER.info("Villager Soldiers loaded");
@@ -690,6 +705,11 @@ public class VillagerSoldiers {
     }
 
     private void onDeath(LivingDeathEvent event) {
+        if (event.getEntity() instanceof VillagerSoldierEntity deadSoldier
+                && event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel sl) {
+            com.teo.villagersoldiers.block.WatchtowerBeaconBlockEntity.onNearbySoldierDeath(
+                    sl, deadSoldier.blockPosition(), deadSoldier.getName());
+        }
         if (event.getSource().getEntity() instanceof VillagerSoldierEntity soldier) {
             var victim = event.getEntity();
             int xp;

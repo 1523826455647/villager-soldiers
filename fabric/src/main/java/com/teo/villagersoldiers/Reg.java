@@ -238,6 +238,10 @@ public final class Reg {
                             .requiresCorrectToolForDrops());
     public static final Item ARROW_SLIT_ITEM = new BlockItem(ARROW_SLIT, new Item.Properties());
 
+    public static final com.teo.villagersoldiers.block.WatchtowerBeaconBlock WATCHTOWER_BEACON =
+            new com.teo.villagersoldiers.block.WatchtowerBeaconBlock();
+    public static final Item WATCHTOWER_BEACON_ITEM = new BlockItem(WATCHTOWER_BEACON, new Item.Properties());
+
     // ------------------------------------------------------------------
     // Block entities
     // ------------------------------------------------------------------
@@ -257,6 +261,8 @@ public final class Reg {
             BlockEntityType.Builder.of(com.teo.villagersoldiers.block.FortressGateBlockEntity::new, FORTRESS_GATE).build(null);
     public static final BlockEntityType<com.teo.villagersoldiers.block.ArrowSlitBlockEntity> ARROW_SLIT_BE =
             BlockEntityType.Builder.of(com.teo.villagersoldiers.block.ArrowSlitBlockEntity::new, ARROW_SLIT).build(null);
+    public static final BlockEntityType<com.teo.villagersoldiers.block.WatchtowerBeaconBlockEntity> WATCHTOWER_BEACON_BE =
+            BlockEntityType.Builder.of(com.teo.villagersoldiers.block.WatchtowerBeaconBlockEntity::new, WATCHTOWER_BEACON).build(null);
 
     // ------------------------------------------------------------------
     // Spawn eggs (colours copied from Forge) + misc items
@@ -441,6 +447,7 @@ public final class Reg {
         reg(BuiltInRegistries.BLOCK, "gate_winch", GATE_WINCH);
         reg(BuiltInRegistries.BLOCK, "fortress_lamp", FORTRESS_LAMP);
         reg(BuiltInRegistries.BLOCK, "arrow_slit", ARROW_SLIT);
+        reg(BuiltInRegistries.BLOCK, "watchtower_beacon", WATCHTOWER_BEACON);
 
         // Block entities
         reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "supply_crate", SUPPLY_CRATE_BE);
@@ -451,6 +458,7 @@ public final class Reg {
         reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "portcullis", PORTCULLIS_BE);
         reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "fortress_gate", FORTRESS_GATE_BE);
         reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "arrow_slit", ARROW_SLIT_BE);
+        reg(BuiltInRegistries.BLOCK_ENTITY_TYPE, "watchtower_beacon", WATCHTOWER_BEACON_BE);
 
         // Items: block items share the block id
         reg(BuiltInRegistries.ITEM, "supply_crate", SUPPLY_CRATE_ITEM);
@@ -465,6 +473,7 @@ public final class Reg {
         reg(BuiltInRegistries.ITEM, "gate_winch", GATE_WINCH_ITEM);
         reg(BuiltInRegistries.ITEM, "fortress_lamp", FORTRESS_LAMP_ITEM);
         reg(BuiltInRegistries.ITEM, "arrow_slit", ARROW_SLIT_ITEM);
+        reg(BuiltInRegistries.ITEM, "watchtower_beacon", WATCHTOWER_BEACON_ITEM);
         // Items: spawn eggs
         reg(BuiltInRegistries.ITEM, "soldier_spawn_egg", SOLDIER_EGG);
         reg(BuiltInRegistries.ITEM, "archer_spawn_egg", ARCHER_EGG);
@@ -638,6 +647,7 @@ public final class Reg {
                     output.accept(GATE_WINCH_ITEM);
                     output.accept(FORTRESS_LAMP_ITEM);
                     output.accept(ARROW_SLIT_ITEM);
+                    output.accept(WATCHTOWER_BEACON_ITEM);
                     output.accept(ZOMBIE_INFANTRY_EGG);
                     output.accept(SKELETON_CROSSBOWMAN_EGG);
                     output.accept(WITCH_PRIEST_EGG);
