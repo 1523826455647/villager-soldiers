@@ -148,6 +148,8 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
     private int alarmCooldown = 0;
     private int alarmLeashTicks = 0;
     private UUID alarmTargetUuid = null;
+    private @Nullable BlockPos reinforcePos = null;
+    private int reinforceTicks = 0;
     private int supplyCooldown = 0;
     private int ammoCooldown = 0;
     private int depositCooldown = 0;
@@ -268,10 +270,48 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         // re-applies the same mode after setGuardPos(), and anchoring
         // there would move the post to the promotion spot.
         if (mode != old && (mode == MODE_GUARD || mode == MODE_PATROL)) guardPos = blockPosition();
+        if (mode == MODE_FOLLOW || mode == MODE_STAY) {
+            reinforcePos = null;
+            reinforceTicks = 0;
+        }
         elevatedPostCheckTick = -100;
         pursuitTicks = 0;
         lastEnemyPos = null;
         if (!level().isClientSide) getNavigation().stop();
+    }
+
+    public boolean isReinforcing() {
+        return reinforceTicks > 0 && reinforcePos != null;
+    }
+
+    public boolean isReinforcingAt(BlockPos pos) {
+        return isReinforcing() && reinforcePos.distSqr(pos) <= 16.0 * 16.0 && reinforceTicks > 600;
+    }
+
+    public @Nullable BlockPos getReinforcePos() {
+        return reinforcePos;
+    }
+
+    public boolean dispatchReinforcement(BlockPos towerBase, @Nullable LivingEntity threat, int durationTicks) {
+        if (!isAlive() || isNonCombat()) return false;
+        if (getMode() == MODE_FOLLOW || getMode() == MODE_STAY) return false;
+        if (isRangedWallDefender() && isElevatedGuardPost()) return false;
+        this.reinforcePos = towerBase.immutable();
+        this.reinforceTicks = Math.max(this.reinforceTicks, durationTicks);
+        addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200, 0, false, false));
+        if (getTags().contains(com.teo.villagersoldiers.world.WildMonsterSpawner.WILD_TAG)
+                && level() instanceof ServerLevel sl) {
+            com.teo.villagersoldiers.world.WildMonsterSpawner.track(this,
+                    sl.getGameTime() + durationTicks + 2400L);
+        }
+        if (level() instanceof ServerLevel sl) {
+            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 2.2, getZ(), 6, 0.3, 0.2, 0.3, 0.05);
+            sl.sendParticles(ParticleTypes.NOTE, getX(), getY() + 2.4, getZ(), 4, 0.25, 0.15, 0.25, 0.05);
+        }
+        if (threat != null && threat.isAlive() && !isTargetIgnored(threat)) {
+            receiveAlarm(threat);
+        }
+        return true;
     }
 
     private boolean isRangedWallDefender() {
@@ -662,6 +702,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
             goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.15, true));
         }
         goalSelector.addGoal(4, new PursuitGoal());
+        goalSelector.addGoal(4, new ReinforceGoal());
         goalSelector.addGoal(4, new SupplyGoal());
         goalSelector.addGoal(4, new DepositLootGoal());
         goalSelector.addGoal(4, new BarracksRestGoal());
@@ -922,6 +963,12 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         if (soldierClass == SoldierClass.FARMER) tickFarmer();
         if (soldierClass == SoldierClass.PRIEST) { tickPurify(); tickDispel(); tickPrayer(); }
         if (alarmLeashTicks > 0) alarmLeashTicks--;
+        if (reinforceTicks > 0) {
+            if (getMode() == MODE_FOLLOW || getMode() == MODE_STAY || --reinforceTicks <= 0) {
+                reinforcePos = null;
+                reinforceTicks = 0;
+            }
+        }
         if (supplyCooldown > 0) supplyCooldown--;
         if (ammoCooldown > 0) ammoCooldown--;
         if (depositCooldown > 0) depositCooldown--;
@@ -1034,9 +1081,10 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         boolean alarmExempt = t != null && alarmLeashTicks > 0 && t.getUUID().equals(alarmTargetUuid);
         boolean hostileExempt = t instanceof Player hp2 && isHostileTo(hp2);
         double leash = pursuing ? PURSUIT_RADIUS : 48;
+        BlockPos leashAnchor = isReinforcing() ? reinforcePos : getGuardPos();
         if (t != null && !alarmExempt && !hostileExempt
                 && (getMode() == MODE_GUARD || getMode() == MODE_PATROL)
-                && t.distanceToSqr(Vec3.atCenterOf(getGuardPos())) > leash * leash) setTarget(null);
+                && t.distanceToSqr(Vec3.atCenterOf(leashAnchor)) > leash * leash) setTarget(null);
         if (t != null && !hostileExempt
                 && (t instanceof Player || t instanceof Villager || t instanceof VillagerSoldierEntity))
             setTarget(null);
@@ -1044,7 +1092,7 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         // up beyond follow range, so steer via a waypoint 20 blocks
         // toward the target until the combat goal can path directly.
         t = getTarget();
-        if (t != null && (hostileExempt || alarmExempt) && eatingTicks <= 0
+        if (t != null && (hostileExempt || alarmExempt || isReinforcing()) && eatingTicks <= 0
                 && tickCount % 20 == 0 && distanceTo(t) > 28) {
             Vec3 dir = t.position().subtract(position());
             Vec3 waypoint = position().add(dir.normalize().scale(20));
@@ -3801,11 +3849,48 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
         }
     }
 
+    /** Answer a Watchtower beacon reinforcement call using 20-block waypoints. */
+    class ReinforceGoal extends Goal {
+        private int repath = 0;
+        ReinforceGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+        @Override public boolean canUse() {
+            return isReinforcing() && !isNonCombat() && !retreating && eatingTicks <= 0
+                    && getMode() != MODE_FOLLOW && getMode() != MODE_STAY
+                    && getTarget() == null
+                    && distanceToSqr(Vec3.atCenterOf(reinforcePos)) > 10.0 * 10.0;
+        }
+        @Override public boolean canContinueToUse() { return canUse(); }
+        @Override public void start() { repath = 0; }
+        @Override public void tick() {
+            Vec3 dest = Vec3.atCenterOf(reinforcePos);
+            double dist = position().distanceTo(dest);
+            Vec3 step = dist > 24.0
+                    ? position().add(dest.subtract(position()).normalize().scale(20.0))
+                    : dest;
+            if (isPassenger()) {
+                steerMountToward(step, 0.34);
+                return;
+            }
+            if (--repath <= 0 || navMob().getNavigation().isDone()) {
+                repath = 15;
+                int sx = (int) Math.floor(step.x), sz = (int) Math.floor(step.z);
+                double sy = step.y;
+                if (dist > 24.0 && level().hasChunk(sx >> 4, sz >> 4)) {
+                    sy = level().getHeight(
+                            net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                            sx, sz);
+                }
+                navMob().getNavigation().moveTo(step.x, sy, step.z, 1.25);
+            }
+        }
+    }
+
     /** Night rest: bound soldiers return to the barracks at night. */
     class BarracksRestGoal extends Goal {
         private int repath = 0;
         BarracksRestGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
         @Override public boolean canUse() {
+            if (isReinforcing()) return false;
             if ((soldierClass == SoldierClass.ARCHER || soldierClass == SoldierClass.CROSSBOWMAN)
                     && getHealth() >= getMaxHealth() - 0.5f
                     && barracksPos != null && getGuardPos().getY() >= barracksPos.getY() + 3) {
@@ -3840,12 +3925,13 @@ public class VillagerSoldierEntity extends PathfinderMob implements ExtendedScre
                     && getTarget() == null && eatingTicks <= 0;
         }
         @Override public void tick() {
-            BlockPos g = getGuardPos();
-            boolean elevatedRanged = isRangedWallDefender() && isElevatedGuardPost();
-            double radius = elevatedRanged ? 3.0
+            BlockPos g = isReinforcing() ? reinforcePos : getGuardPos();
+            boolean elevatedRanged = !isReinforcing() && isRangedWallDefender() && isElevatedGuardPost();
+            double radius = isReinforcing() ? 10.0
+                    : (elevatedRanged ? 3.0
                     : (getMode() == MODE_PATROL
                         ? (level().isDay() ? 32 : 12)
-                        : (soldierClass == SoldierClass.CAVALRY ? 16 : 8));
+                        : (soldierClass == SoldierClass.CAVALRY ? 16 : 8)));
             if (distanceToSqr(Vec3.atCenterOf(g)) > (radius + 6) * (radius + 6)) {
                 if (isPassenger()) steerMountToward(Vec3.atCenterOf(g), 0.3);
                 else navMob().getNavigation().moveTo(g.getX() + 0.5, g.getY(), g.getZ() + 0.5, 1.1);

@@ -165,5 +165,8 @@
   "message.villagersoldiers.watchtower_mode_no_gate": "§e[哨塔模式]§r %s：自动预警（不自动闭门）",
   "message.villagersoldiers.watchtower_mode_quiet": "§7[哨塔模式]§r %s：静默模式（仅烽火与红石）",
   "message.villagersoldiers.watchtower_mode_drill": "§6[哨塔模式]§r %s：演习测试模式（常亮红烟）",
-  "message.villagersoldiers.watchtower_inspect": "§b[哨塔巡检]§r %s | 警戒等级：%s | 侦测敌群：%s | 联防邻塔：%s（已开启 15 秒战术高亮）"
+  "message.villagersoldiers.watchtower_inspect": "§b[哨塔巡检]§r %s | 警戒等级：%s | 侦测敌群：%s | 联防邻塔：%s（已开启 15 秒战术高亮）",
+  "message.villagersoldiers.wild_villager_patrol": "§a[巡卫队]§r 附近有一支村民巡卫队正在巡逻！",
+  "message.villagersoldiers.watchtower_reinforce": "§b[哨塔驰援]§r %s 已吹响号角，召集附近 %s 名巡卫兵赶赴支援！",
+  "message.villagersoldiers.watchtower_reinforce_none": "§7[哨塔驰援]§r 附近 128 格内暂无可调动的巡卫兵。"
 }
