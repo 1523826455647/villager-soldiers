@@ -499,6 +499,8 @@ public final class WatchtowerStructure {
                         .executes(ctx -> cmdLocate(ctx.getSource())))
                 .then(Commands.literal("status")
                         .executes(ctx -> cmdStatus(ctx.getSource())))
+                .then(Commands.literal("reinforce")
+                        .executes(ctx -> cmdReinforce(ctx.getSource())))
                 .then(Commands.literal("alert")
                         .then(Commands.argument("level", StringArgumentType.word())
                                 .executes(ctx -> cmdAlert(ctx.getSource(),
@@ -562,12 +564,35 @@ public final class WatchtowerStructure {
                         .append("@").append(bp.toShortString())
                         .append(" lvl=").append(be.getAlertLevel())
                         .append(" relay=").append(be.getRelayDepth())
-                        .append(" threats=").append(be.getLastThreatCount());
+                        .append(" threats=").append(be.getLastThreatCount())
+                        .append(" reinforced=").append(be.getLastReinforceCount());
             }
         }
         String out = sb.toString();
         src.sendSuccess(() -> Component.literal(out), false);
         return 1;
+    }
+
+    private static int cmdReinforce(CommandSourceStack src) {
+        ServerLevel sl = src.getLevel();
+        BlockPos from = BlockPos.containing(src.getPosition());
+        BlockPos best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (BlockPos bp : WatchtowerBeaconBlockEntity.getLoadedBeacons(sl)) {
+            double dSq = bp.distSqr(from);
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                best = bp;
+            }
+        }
+        if (best == null || !(sl.getBlockEntity(best) instanceof WatchtowerBeaconBlockEntity be)) {
+            src.sendFailure(Component.literal("No loaded Watchtower beacon found."));
+            return 0;
+        }
+        int called = be.callReinforcements(sl, sl.getGameTime(), 128.0, 10, null, true);
+        String msg = "Watchtower '" + be.getTowerName() + "' rallied " + called + " patrol reinforcements.";
+        src.sendSuccess(() -> Component.literal(msg), true);
+        return Math.max(1, called);
     }
 
     private static int cmdAlert(CommandSourceStack src, String modeStr) {

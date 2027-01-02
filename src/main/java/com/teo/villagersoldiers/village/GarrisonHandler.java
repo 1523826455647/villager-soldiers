@@ -53,17 +53,19 @@ import java.util.Set;
  * versions where the player already stationed >=3 soldiers at a village
  * are marked done without spawning duplicates.
  *
- * Wilderness patrol: a low-probability random event (0.5% per player
- * every 30s, roughly once per ~100 minutes per player) spawns a 5-man
- * patrol squad on the surface 48-64 blocks from a player, away from
- * villages. They patrol their spawn point and move on (despawn) after
- * 15 minutes once no player is nearby, so they don't accumulate.
+ * Wilderness patrol: every 30s each overworld player rolls (12% by day,
+ * 6% by night) to spawn a 5-man patrol squad on the surface 40-64 blocks
+ * away, outside villages (capped at 12 nearby wild patrol soldiers).
+ * They patrol their spawn point, answer Watchtower reinforcement calls,
+ * and move on (despawn) after 15 minutes once no player is nearby.
  */
 public final class GarrisonHandler {
     private GarrisonHandler() {}
 
     private static final int CHECK_DELAY_TICKS = 100; // let village chunks settle
-    private static final double WILD_PATROL_CHANCE = 0.005; // per player per 30s
+    private static final double WILD_PATROL_CHANCE_DAY = 0.12;   // per player per 30s
+    private static final double WILD_PATROL_CHANCE_NIGHT = 0.06; // per player per 30s
+    private static final int WILD_PATROL_NEARBY_CAP = 12;
     private static final long WILD_PATROL_LIFETIME = 18000; // 15 minutes
 
     private record Pending(ServerLevel level, String key, BlockPos center,
@@ -231,8 +233,11 @@ public final class GarrisonHandler {
             // finalizeSpawn sets guard to spawn point; garrison guards the center
             soldier.setGuardPos(center);
             if (garrisonKey != null) soldier.addTag(garrisonTag(garrisonKey));
-            if (wildPatrol) soldier.getPersistentData().putLong("VSWildPatrolUntil",
-                    sl.getGameTime() + WILD_PATROL_LIFETIME);
+            if (wildPatrol) {
+                soldier.addTag("wild_patrol");
+                soldier.getPersistentData().putLong("VSWildPatrolUntil",
+                        sl.getGameTime() + WILD_PATROL_LIFETIME);
+            }
             sl.addFreshEntity(soldier);
         }
     }
@@ -367,26 +372,46 @@ public final class GarrisonHandler {
         if (server == null) return;
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (!(player.level() instanceof ServerLevel sl)) continue;
-            if (!sl.dimension().equals(Level.OVERWORLD) || !sl.isDay()) continue;
-            if (sl.random.nextDouble() >= WILD_PATROL_CHANCE) continue;
-            double angle = sl.random.nextDouble() * 2 * Math.PI;
-            double dist = 48 + sl.random.nextDouble() * 16;
-            int x = (int) (player.getX() + dist * Math.cos(angle));
-            int z = (int) (player.getZ() + dist * Math.sin(angle));
-            if (!sl.hasChunk(x >> 4, z >> 4)) continue;
-            int y = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            BlockPos pos = new BlockPos(x, y, z);
-            // wilderness only: not in a village, not on water/void
-            if (sl.structureManager().getStructureWithPieceAt(pos, StructureTags.VILLAGE) != null)
-                continue;
-            if (!sl.getBlockState(pos.below()).isSolid()) continue;
-            if (!sl.getEntitiesOfClass(Villager.class, new AABB(pos).inflate(48),
-                    Villager::isAlive).isEmpty()) continue;
+            if (!sl.dimension().equals(Level.OVERWORLD)) continue;
+            if (!player.isAlive() || player.isSpectator()) continue;
+            int nearby = sl.getEntitiesOfClass(VillagerSoldierEntity.class,
+                    player.getBoundingBox().inflate(160),
+                    s -> s.isAlive() && s.getTags().contains("wild_patrol")).size();
+            if (nearby >= WILD_PATROL_NEARBY_CAP) continue;
+            double chance = sl.isDay() ? WILD_PATROL_CHANCE_DAY : WILD_PATROL_CHANCE_NIGHT;
+            if (sl.random.nextDouble() >= chance) continue;
+            BlockPos pos = null;
+            for (int attempt = 0; attempt < 8; attempt++) {
+                double angle = sl.random.nextDouble() * 2 * Math.PI;
+                double dist = 40 + sl.random.nextDouble() * 24;
+                int x = (int) (player.getX() + dist * Math.cos(angle));
+                int z = (int) (player.getZ() + dist * Math.sin(angle));
+                if (!sl.hasChunk(x >> 4, z >> 4)) continue;
+                int y = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                BlockPos cand = new BlockPos(x, y, z);
+                if (sl.structureManager().getStructureWithPieceAt(cand, StructureTags.VILLAGE) != null)
+                    continue;
+                if (!sl.getBlockState(cand.below()).isSolid()) continue;
+                if (!sl.getFluidState(cand).isEmpty() || !sl.getFluidState(cand.below()).isEmpty()) continue;
+                if (!sl.getBlockState(cand).getCollisionShape(sl, cand).isEmpty()
+                        || !sl.getBlockState(cand.above()).getCollisionShape(sl, cand.above()).isEmpty()) continue;
+                if (!sl.getEntitiesOfClass(Villager.class, new AABB(cand).inflate(32),
+                        Villager::isAlive).isEmpty()) continue;
+                pos = cand;
+                break;
+            }
+            if (pos == null) continue;
             List<RegistryObject<EntityType<VillagerSoldierEntity>>> squad =
                     List.of(VillagerSoldiers.PATROL, VillagerSoldiers.PATROL,
                             VillagerSoldiers.PATROL, VillagerSoldiers.PATROL,
                             VillagerSoldiers.PATROL);
             spawnSquad(sl, squad, pos, true);
+            for (ServerPlayer sp : sl.players()) {
+                if (sp.blockPosition().closerThan(pos, 96)) {
+                    sp.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                            "message.villagersoldiers.wild_villager_patrol"));
+                }
+            }
             VillagerSoldiers.LOGGER.info("Wilderness patrol spawned at {}", pos);
             break; // at most one patrol per check, server-wide
         }

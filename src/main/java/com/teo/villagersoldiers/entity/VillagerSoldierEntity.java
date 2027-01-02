@@ -123,6 +123,8 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     private int alarmCooldown = 0;
     private int alarmLeashTicks = 0;
     private UUID alarmTargetUUID = null;
+    private @Nullable BlockPos reinforcePos = null;
+    private int reinforceTicks = 0;
     private int supplyCooldown = 0;
     private int ammoCooldown = 0;
     private int depositCooldown = 0;
@@ -220,10 +222,48 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
     public void setMode(int mode) {
         entityData.set(DATA_MODE, mode);
         if (mode == MODE_GUARD || mode == MODE_PATROL) guardPos = blockPosition();
+        if (mode == MODE_FOLLOW || mode == MODE_STAY) {
+            reinforcePos = null;
+            reinforceTicks = 0;
+        }
         elevatedPostCheckTick = -100;
         pursuitTicks = 0;
         lastEnemyPos = null;
         getNavigation().stop();
+    }
+
+    public boolean isReinforcing() {
+        return reinforceTicks > 0 && reinforcePos != null;
+    }
+
+    public boolean isReinforcingAt(BlockPos pos) {
+        return isReinforcing() && reinforcePos.distSqr(pos) <= 16.0 * 16.0 && reinforceTicks > 600;
+    }
+
+    public @Nullable BlockPos getReinforcePos() {
+        return reinforcePos;
+    }
+
+    public boolean dispatchReinforcement(BlockPos towerBase, @Nullable LivingEntity threat, int durationTicks) {
+        if (!isAlive() || isNonCombat()) return false;
+        if (getMode() == MODE_FOLLOW || getMode() == MODE_STAY) return false;
+        if (isRangedWallDefender() && isElevatedGuardPost()) return false;
+        this.reinforcePos = towerBase.immutable();
+        this.reinforceTicks = Math.max(this.reinforceTicks, durationTicks);
+        addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200, 0, false, false));
+        long wildUntil = getPersistentData().getLong("VSWildPatrolUntil");
+        if (wildUntil > 0 && level() instanceof ServerLevel sl) {
+            getPersistentData().putLong("VSWildPatrolUntil",
+                    Math.max(wildUntil, sl.getGameTime() + durationTicks + 2400L));
+        }
+        if (level() instanceof ServerLevel sl) {
+            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 2.2, getZ(), 6, 0.3, 0.2, 0.3, 0.05);
+            sl.sendParticles(ParticleTypes.NOTE, getX(), getY() + 2.4, getZ(), 4, 0.25, 0.15, 0.25, 0.05);
+        }
+        if (threat != null && threat.isAlive() && !isTargetIgnored(threat)) {
+            receiveAlarm(threat);
+        }
+        return true;
     }
 
     private boolean isRangedWallDefender() {
@@ -608,6 +648,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.15, true));
         }
         goalSelector.addGoal(4, new PursuitGoal());
+        goalSelector.addGoal(4, new ReinforceGoal());
         goalSelector.addGoal(4, new SupplyGoal());
         goalSelector.addGoal(4, new DepositLootGoal());
         goalSelector.addGoal(4, new BarracksRestGoal());
@@ -880,6 +921,12 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             tickPriestHeal();
         }
         if (alarmLeashTicks > 0) alarmLeashTicks--;
+        if (reinforceTicks > 0) {
+            if (getMode() == MODE_FOLLOW || getMode() == MODE_STAY || --reinforceTicks <= 0) {
+                reinforcePos = null;
+                reinforceTicks = 0;
+            }
+        }
         if (supplyCooldown > 0) supplyCooldown--;
         if (ammoCooldown > 0) ammoCooldown--;
         if (depositCooldown > 0) depositCooldown--;
@@ -1017,8 +1064,17 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         boolean alarmExempt = t != null && alarmLeashTicks > 0 && t.getUUID().equals(alarmTargetUUID);
         boolean hostileExempt = t instanceof Player hp2 && isHostileTo(hp2);
         double leash = pursuing ? PURSUIT_RADIUS : 48;
-        if (t != null && !alarmExempt && !hostileExempt && (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && t.distanceToSqr(Vec3.atCenterOf(getGuardPos())) > leash * leash) setTarget(null);
+        BlockPos leashAnchor = isReinforcing() ? reinforcePos : getGuardPos();
+        if (t != null && !alarmExempt && !hostileExempt && (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && t.distanceToSqr(Vec3.atCenterOf(leashAnchor)) > leash * leash) setTarget(null);
         if (t != null && !hostileExempt && (t instanceof Player || t instanceof Villager || t instanceof VillagerSoldierEntity)) setTarget(null);
+        t = getTarget();
+        if (t != null && isReinforcing() && eatingTicks <= 0
+                && tickCount % 20 == 0 && distanceTo(t) > 28) {
+            Vec3 dir = t.position().subtract(position());
+            Vec3 waypoint = position().add(dir.normalize().scale(20));
+            if (isPassenger()) steerMountToward(waypoint, 0.34);
+            else getNavigation().moveTo(waypoint.x, waypoint.y, waypoint.z, 1.25);
+        }
         if (soldierClass == SoldierClass.KNIGHT) tickKnightSkills();
         if (hookCooldown > 0) hookCooldown--;
         if (hookShowTicks > 0 && --hookShowTicks == 0) syncEquipment();
@@ -3673,6 +3729,42 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         }
     }
 
+    /** Answer a Watchtower beacon reinforcement call using 20-block waypoints. */
+    class ReinforceGoal extends Goal {
+        private int repath = 0;
+        ReinforceGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
+        @Override public boolean canUse() {
+            return isReinforcing() && !isNonCombat() && !retreating && eatingTicks <= 0
+                    && getMode() != MODE_FOLLOW && getMode() != MODE_STAY
+                    && getTarget() == null
+                    && distanceToSqr(Vec3.atCenterOf(reinforcePos)) > 10.0 * 10.0;
+        }
+        @Override public boolean canContinueToUse() { return canUse(); }
+        @Override public void start() { repath = 0; }
+        @Override public void tick() {
+            Vec3 dest = Vec3.atCenterOf(reinforcePos);
+            double dist = position().distanceTo(dest);
+            Vec3 step = dist > 24.0
+                    ? position().add(dest.subtract(position()).normalize().scale(20.0))
+                    : dest;
+            if (isPassenger()) {
+                steerMountToward(step, 0.34);
+                return;
+            }
+            if (--repath <= 0 || navMob().getNavigation().isDone()) {
+                repath = 15;
+                int sx = (int) Math.floor(step.x), sz = (int) Math.floor(step.z);
+                double sy = step.y;
+                if (dist > 24.0 && level().hasChunk(sx >> 4, sz >> 4)) {
+                    sy = level().getHeight(
+                            net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                            sx, sz);
+                }
+                navMob().getNavigation().moveTo(step.x, sy, step.z, 1.25);
+            }
+        }
+    }
+
     /** Night rest (v2.1): bound soldiers return to the barracks at night
      *  and recover there; combat, eating, supply and pursuit take priority,
      *  and at dawn the guard/patrol goal takes them back to their post. */
@@ -3680,6 +3772,7 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
         private int repath = 0;
         BarracksRestGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
         @Override public boolean canUse() {
+            if (isReinforcing()) return false;
             if ((soldierClass == SoldierClass.ARCHER || soldierClass == SoldierClass.CROSSBOWMAN)
                     && getHealth() >= getMaxHealth() - 0.5f
                     && barracksPos != null && getGuardPos().getY() >= barracksPos.getY() + 3) {
@@ -3712,10 +3805,11 @@ public class VillagerSoldierEntity extends net.minecraft.world.entity.Pathfinder
             return (getMode() == MODE_GUARD || getMode() == MODE_PATROL) && getTarget() == null && eatingTicks <= 0;
         }
         @Override public void tick() {
-            BlockPos g = getGuardPos();
-            boolean elevatedRanged = isRangedWallDefender() && isElevatedGuardPost();
-            double radius = elevatedRanged ? 3.0
-                    : (getMode() == MODE_PATROL ? (level().isDay() ? 32 : 12) : (soldierClass == SoldierClass.CAVALRY ? 16 : 8)); // night watch: patrol shrinks toward post
+            BlockPos g = isReinforcing() ? reinforcePos : getGuardPos();
+            boolean elevatedRanged = !isReinforcing() && isRangedWallDefender() && isElevatedGuardPost();
+            double radius = isReinforcing() ? 10.0
+                    : (elevatedRanged ? 3.0
+                    : (getMode() == MODE_PATROL ? (level().isDay() ? 32 : 12) : (soldierClass == SoldierClass.CAVALRY ? 16 : 8))); // night watch: patrol shrinks toward post
             if (distanceToSqr(Vec3.atCenterOf(g)) > (radius + 6) * (radius + 6)) {
                 if (isPassenger()) steerMountToward(Vec3.atCenterOf(g), 0.3);
                 else navMob().getNavigation().moveTo(g.getX() + 0.5, g.getY(), g.getZ() + 0.5, 1.1);

@@ -67,6 +67,13 @@ public class WatchtowerBeaconBlockEntity extends BlockEntity {
     private static final double BROADCAST_RADIUS = 128.0;
     private static final double WAKE_RADIUS = 64.0;
     private static final double GLOW_RADIUS = 48.0;
+    private static final double REINFORCE_RADIUS_ALERT = 96.0;
+    private static final double REINFORCE_RADIUS_CRITICAL = 128.0;
+    private static final int REINFORCE_MAX_ALERT = 5;
+    private static final int REINFORCE_MAX_CRITICAL = 10;
+    private static final int REINFORCE_DURATION = 1800; // 90s
+    private static final long REINFORCE_AUTO_COOLDOWN = 600L; // 30s
+    private static final long REINFORCE_MANUAL_COOLDOWN = 200L; // 10s
     private static final long BROADCAST_COOLDOWN = 900L; // 45s
 
     private static final DustParticleOptions CRIMSON_SMOKE =
@@ -89,6 +96,9 @@ public class WatchtowerBeaconBlockEntity extends BlockEntity {
     private long manualGlowUntil = 0L;
     private long lastBroadcastTick = -2000L;
     private int lastBroadcastLevel = -1;
+    private long lastReinforceTick = -2000L;
+    private int lastReinforceLevel = -1;
+    private int lastReinforceCount = 0;
     private int belowThresholdTicks = 0;
     private int criticalTicks = 0;
     private int lastThreatCount = 0;
@@ -316,6 +326,7 @@ public class WatchtowerBeaconBlockEntity extends BlockEntity {
             if (next == LEVEL_IDLE) {
                 gatesClosedThisAlert = false;
                 relaySourceName = "";
+                lastReinforceLevel = -1;
             }
         }
 
@@ -323,6 +334,13 @@ public class WatchtowerBeaconBlockEntity extends BlockEntity {
             boolean escalated = next > prev;
             if (escalated || (next > lastBroadcastLevel) || now - lastBroadcastTick >= BROADCAST_COOLDOWN) {
                 broadcastAlert(sl, now, next, count, primary);
+            }
+            if (next > lastReinforceLevel || now - lastReinforceTick >= REINFORCE_AUTO_COOLDOWN) {
+                lastReinforceLevel = next;
+                callReinforcements(sl, now,
+                        next == LEVEL_CRITICAL ? REINFORCE_RADIUS_CRITICAL : REINFORCE_RADIUS_ALERT,
+                        next == LEVEL_CRITICAL ? REINFORCE_MAX_CRITICAL : REINFORCE_MAX_ALERT,
+                        primary, false);
             }
         }
 
@@ -497,8 +515,74 @@ public class WatchtowerBeaconBlockEntity extends BlockEntity {
         }
     }
 
+    public BlockPos getRallyPos(ServerLevel sl) {
+        int gx = worldPosition.getX();
+        int gz = worldPosition.getZ() + 7;
+        if (sl.hasChunk(gx >> 4, gz >> 4)) {
+            int gy = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz);
+            if (Math.abs(gy - worldPosition.getY()) <= 24) {
+                return new BlockPos(gx, gy, gz);
+            }
+        }
+        int cx = worldPosition.getX(), cz = worldPosition.getZ();
+        if (sl.hasChunk(cx >> 4, cz >> 4)) {
+            int cy = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz);
+            if (Math.abs(cy - worldPosition.getY()) <= 6) {
+                return new BlockPos(cx, cy, cz);
+            }
+        }
+        return worldPosition;
+    }
+
+    /** Calls nearby patrol soldiers to reinforce this watchtower beacon. */
+    public int callReinforcements(ServerLevel sl, long now, double radius, int maxResponders,
+                                  @Nullable Mob primary, boolean manual) {
+        lastReinforceTick = now;
+        BlockPos rally = getRallyPos(sl);
+        Vec3 rallyVec = Vec3.atCenterOf(rally);
+        AABB box = new AABB(worldPosition).inflate(radius, 48.0, radius);
+        List<VillagerSoldierEntity> candidates = sl.getEntitiesOfClass(VillagerSoldierEntity.class, box, e -> {
+            if (!e.isAlive() || e.isNonCombat()) return false;
+            int m = e.getMode();
+            if (m == VillagerSoldierEntity.MODE_FOLLOW || m == VillagerSoldierEntity.MODE_STAY) return false;
+            if (e.getSoldierClass() != com.teo.villagersoldiers.SoldierClass.PATROL
+                    && m != VillagerSoldierEntity.MODE_PATROL) return false;
+            if (e.distanceToSqr(rallyVec) <= 16.0 * 16.0) return false;
+            if (!manual && e.isReinforcingAt(rally)) return false;
+            return true;
+        });
+        candidates.sort(Comparator.comparingDouble(e -> e.distanceToSqr(rallyVec)));
+        int called = 0;
+        for (VillagerSoldierEntity s : candidates) {
+            if (s.dispatchReinforcement(rally, primary, REINFORCE_DURATION)) {
+                called++;
+                if (called >= maxResponders) break;
+            }
+        }
+        lastReinforceCount = called;
+        if (called > 0) {
+            sl.playSound(null, worldPosition, SoundEvents.RAID_HORN.value(), SoundSource.NEUTRAL, 2.5f, 1.25f);
+            double cx = worldPosition.getX() + 0.5, cy = worldPosition.getY() + 1.2, cz = worldPosition.getZ() + 0.5;
+            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER, cx, cy, cz, 16, 0.7, 0.5, 0.7, 0.05);
+            sl.sendParticles(ParticleTypes.END_ROD, cx, cy + 0.5, cz, 12, 0.35, 1.8, 0.35, 0.08);
+            if (manual || mode != MODE_QUIET) {
+                Component msg = Component.translatable("message.villagersoldiers.watchtower_reinforce", towerName, called);
+                for (ServerPlayer sp : sl.players()) {
+                    if (sp.blockPosition().closerThan(worldPosition, BROADCAST_RADIUS)) {
+                        sp.sendSystemMessage(msg);
+                    }
+                }
+            }
+            VillagerSoldiersFabric.LOGGER.info("[Watchtower] {} rallied {} patrol reinforcements to {}",
+                    towerName, called, rally.toShortString());
+        }
+        setChanged();
+        return called;
+    }
+
     public void inspectAndRing(ServerLevel sl, Player player) {
-        manualGlowUntil = sl.getGameTime() + 300L;
+        long now = sl.getGameTime();
+        manualGlowUntil = now + 300L;
         sl.playSound(null, worldPosition, SoundEvents.BELL_BLOCK, SoundSource.BLOCKS, 2.0f, 1.0f);
         int neighbors = 0;
         for (BlockPos bp : getLoadedBeacons(sl)) {
@@ -506,9 +590,15 @@ public class WatchtowerBeaconBlockEntity extends BlockEntity {
                 neighbors++;
             }
         }
-        evaluateAndApply(sl, sl.getGameTime());
+        evaluateAndApply(sl, now);
         player.sendSystemMessage(Component.translatable("message.villagersoldiers.watchtower_inspect",
                 towerName, alertLevel, lastThreatCount, neighbors));
+        if (now - lastReinforceTick >= REINFORCE_MANUAL_COOLDOWN) {
+            int called = callReinforcements(sl, now, REINFORCE_RADIUS_CRITICAL, REINFORCE_MAX_CRITICAL, null, true);
+            if (called == 0) {
+                player.sendSystemMessage(Component.translatable("message.villagersoldiers.watchtower_reinforce_none"));
+            }
+        }
     }
 
     private static String directionKey(double dx, double dz) {
@@ -536,6 +626,7 @@ public class WatchtowerBeaconBlockEntity extends BlockEntity {
     public int getMode() { return mode; }
     public void setMode(int mode) { this.mode = mode; setChanged(); }
     public int getLastThreatCount() { return lastThreatCount; }
+    public int getLastReinforceCount() { return lastReinforceCount; }
     public String getRelaySourceName() { return relaySourceName; }
 
     public void setForcedLevel(int lvl) {

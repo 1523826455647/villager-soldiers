@@ -165,5 +165,8 @@
   "message.villagersoldiers.watchtower_mode_no_gate": "§e[Watchtower Mode]§r %s: Auto Alert (No Gate Close)",
   "message.villagersoldiers.watchtower_mode_quiet": "§7[Watchtower Mode]§r %s: Quiet Mode (Smoke & Redstone Only)",
   "message.villagersoldiers.watchtower_mode_drill": "§6[Watchtower Mode]§r %s: Drill Mode (Constant Critical Signal)",
-  "message.villagersoldiers.watchtower_inspect": "§b[Watchtower Status]§r %s | Alert Level: %s | Threats: %s | Linked Neighbors: %s (15s tactical glow active)"
+  "message.villagersoldiers.watchtower_inspect": "§b[Watchtower Status]§r %s | Alert Level: %s | Threats: %s | Linked Neighbors: %s (15s tactical glow active)",
+  "message.villagersoldiers.wild_villager_patrol": "§a[Patrol]§r A villager patrol squad is patrolling nearby!",
+  "message.villagersoldiers.watchtower_reinforce": "§b[Watchtower Reinforce]§r %s sounded the rally horn! %s patrol soldiers are rushing to assist!",
+  "message.villagersoldiers.watchtower_reinforce_none": "§7[Watchtower Reinforce]§r No patrol soldiers available within 128 blocks."
 }
